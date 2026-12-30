@@ -64,7 +64,7 @@ library sits under a CLI and an iced GUI.
    - [x] Browsing in the window, news about newer versions and harmful rices
    - [x] `donburi publish`, and a pantry ready to be put online in `pantry/`
    - [x] Making it public
-   - [ ] First rices
+   - [x] First rices: Nori, Matcha, Yuzu, Sakura and Ume
 
 ## Known hard parts
 

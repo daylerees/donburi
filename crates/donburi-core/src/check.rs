@@ -191,7 +191,12 @@ pub fn autostart(m: &Manifest, dir: &Path, adapters: &BTreeMap<String, Adapter>)
             continue;
         };
         for mut line in autostart_in(&path, adapter) {
-            line.file = Path::new(&f.source).join(&line.file).display().to_string();
+            // Joining an empty path would add a slash.
+            line.file = if line.file.is_empty() {
+                f.source.clone()
+            } else {
+                format!("{}/{}", f.source, line.file)
+            };
             out.push(line);
         }
     }
@@ -227,9 +232,14 @@ pub(crate) fn autostart_in(path: &Path, adapter: &Adapter) -> Vec<Autostart> {
             .any(|n| name.contains(n));
         for (n, line) in text.lines().enumerate().filter(|(_, l)| !is_comment(l)) {
             let line = line.trim();
-            let starts = words
+            // Sway and i3 use the same word for a key, which starts nothing until it is pressed.
+            let key = ["bindsym ", "bindcode "]
                 .iter()
-                .any(|w| line.starts_with(*w) || line.contains(&format!(" {w}")));
+                .any(|b| line.starts_with(b));
+            let starts = !key
+                && words
+                    .iter()
+                    .any(|w| line.starts_with(*w) || line.contains(&format!(" {w}")));
             if starts || (made_for_it && line.contains(['"', '\''])) {
                 out.push(Autostart {
                     file: file.display().to_string(),

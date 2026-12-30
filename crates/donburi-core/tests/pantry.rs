@@ -398,3 +398,23 @@ fn a_package_is_written_into_a_repository_without_losing_anything() {
     write(other.join("x"), "x");
     assert!(draft.write_folder(&other).is_err() && other.join("x").exists());
 }
+
+#[test]
+fn keys_are_not_reported_as_starting_by_themselves() {
+    let w = World::new("keys");
+    let to = w.rice().join("donburi");
+    w.release(
+        "1.0.0",
+        "bindsym a exec one\n  bindcode 9 exec two\nexec three\n",
+    );
+    let folder = source::review(&to).unwrap().1.autostart;
+    assert_eq!(folder, ["sway/config:3: exec three"]);
+    // The same when the package names the file itself.
+    let toml = fs::read_to_string(to.join("donburi.toml")).unwrap();
+    let toml = toml.replace(
+        "source = \"sway\", target = \"{config}/sway\"",
+        "source = \"sway/config\", target = \"{config}/sway/config\"",
+    );
+    write(to.join("donburi.toml"), &toml);
+    assert_eq!(source::review(&to).unwrap().1.autostart, folder);
+}
