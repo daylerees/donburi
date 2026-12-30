@@ -79,8 +79,6 @@ pub struct Shelf {
     pub problems: Vec<String>,
 }
 
-/// Lists younger than this are not fetched again when the pantry is opened.
-const FRESH: Duration = Duration::from_secs(6 * 60 * 60);
 /// How often to look for newer versions of what the user has.
 const DAILY: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -110,9 +108,9 @@ pub enum Job {
     Load,
     /// Looks for news about what the user has, at most once a day. Says nothing if it fails.
     LookForNews,
-    /// Reads the pantries, after fetching those that are old if asked.
+    /// Reads the pantries, after fetching those that are older than this, if given.
     Shelf {
-        fetch: bool,
+        fetch: Option<Duration>,
     },
     AddPantry(String),
     /// Reads the small pictures of these.
@@ -230,7 +228,7 @@ impl Job {
             Job::Shelf { fetch } => Done::Shelf(Arc::new(shelf(paths, fetch)?)),
             Job::AddPantry(address) => {
                 pantry::add(paths, "main", &address)?;
-                Done::Shelf(Arc::new(shelf(paths, false)?))
+                Done::Shelf(Arc::new(shelf(paths, None)?))
             }
             Job::Covers(all) => Done::Covers(
                 all.iter()
@@ -394,11 +392,10 @@ fn cli() -> Result<PathBuf, Error> {
         })
 }
 
-fn shelf(paths: &Paths, fetch: bool) -> Result<Shelf, Error> {
-    let problems = if fetch {
-        pantry::refresh(paths, FRESH)?
-    } else {
-        Vec::new()
+fn shelf(paths: &Paths, fetch: Option<Duration>) -> Result<Shelf, Error> {
+    let problems = match fetch {
+        Some(than) => pantry::refresh(paths, than)?,
+        None => Vec::new(),
     };
     let known = adapter::built_in();
     let name = |id: &String| {

@@ -494,8 +494,12 @@ fn a_rice_is_found_in_the_pantry_and_imported() {
         assert!(git.current_dir(dir).status().unwrap().success());
     };
     git(&["commit", "-qam", "x"]);
-    donburi_core::pantry::refresh(&gui.app.paths, std::time::Duration::ZERO).unwrap();
-    gui.send(Message::Focused);
+    // The list was fetched a moment ago, so only the button gets the new one.
+    gui.click("Pantry");
+    assert!(!gui.sees("Newer version available"));
+    gui.click("Refresh");
+    assert!(gui.sees("Newer version available"));
+    gui.click("You have it");
     assert!(gui.sees("Version 2.0.0 is available") && gui.sees("Newer version available"));
     gui.click("Update to it");
     assert_eq!(gui.app.field, "main:sam/moss");

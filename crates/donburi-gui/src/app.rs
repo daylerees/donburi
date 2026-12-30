@@ -4,13 +4,14 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     path::PathBuf,
     sync::Arc,
+    time::Duration,
 };
 
 use donburi_core::{
     details::{self, Details},
     export::Draft,
     manifest::ColorScheme,
-    pantry::Query,
+    pantry::{FRESH, Query},
     store::{Env, Error, Paths},
     switch::{Change, Desktop, Status},
     update::Update,
@@ -183,6 +184,8 @@ pub enum Message {
     Words(String),
     OnlyCompositor(Option<String>),
     OnlyScheme(Option<ColorScheme>),
+    /// Fetch the pantries again, however new the list is.
+    LookAgain,
     /// Fetch a rice from the pantry, by its address.
     Look(String),
     /// Goes ahead with the page: fetch, import, make, write, switch or remove.
@@ -575,6 +578,10 @@ impl App {
                 self.query.scheme = scheme;
                 return self.covers();
             }
+            Message::LookAgain => {
+                let fetch = Some(Duration::ZERO);
+                return self.ask("Looking in the pantry", Job::Shelf { fetch });
+            }
             Message::Look(from) => {
                 self.from_pantry = true;
                 let job = Job::Fetch {
@@ -666,10 +673,10 @@ impl App {
                 // What is known already is shown while the newest is fetched.
                 let mut out = Vec::new();
                 if self.shelf.is_none() {
-                    let job = Job::Shelf { fetch: false };
+                    let job = Job::Shelf { fetch: None };
                     out.push(Effect::Run(Box::new(job), Kind::Quiet));
                 }
-                out.extend(self.ask("Looking in the pantry", Job::Shelf { fetch: true }));
+                out.extend(self.ask("Looking in the pantry", Job::Shelf { fetch: Some(FRESH) }));
                 return out;
             }
             (Go::Import, _) => self.page = Page::Import,

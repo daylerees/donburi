@@ -30,6 +30,9 @@ pub const BRANCH: &str = "published";
 pub const CATALOG: &str = "catalog.json";
 /// The catalog format this build understands.
 pub const FORMAT: u32 = 1;
+/// Lists younger than this are not fetched again when somebody browses. Short, because fetching
+/// takes about a second, and new rices that do not show up look like a fault.
+pub const FRESH: Duration = Duration::from_secs(5 * 60);
 /// Largest catalog and picture that are read.
 const MAX_CATALOG: usize = 64 << 20;
 const MAX_PICTURE: usize = 2 << 20;

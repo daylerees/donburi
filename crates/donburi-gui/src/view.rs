@@ -496,7 +496,16 @@ impl App {
         column![
             title("Pantry"),
             about,
-            search,
+            row![
+                container(search).width(Fill),
+                press(
+                    "Refresh",
+                    style::plain_button,
+                    self.free(Message::LookAgain)
+                )
+            ]
+            .spacing(8)
+            .align_y(Center),
             row(compositors.chain(schemes)).spacing(8).wrap(),
             cards.is_empty().then(|| {
                 body(if shelf.cards.is_empty() {

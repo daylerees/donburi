@@ -352,9 +352,6 @@ enum Format {
     Pantry,
 }
 
-/// Lists younger than this are not fetched again without being asked.
-const FRESH: Duration = Duration::from_secs(6 * 60 * 60);
-
 fn main() -> ExitCode {
     let output = match Cli::parse().command {
         Command::Check { dir, publish } => {
@@ -518,7 +515,14 @@ fn manage(command: Command) -> Result<String, Error> {
             if pantry::pantries(&paths)?.is_empty() {
                 return Err(Error::new(NO_PANTRY));
             }
-            for problem in pantry::refresh(&paths, if refresh { Duration::ZERO } else { FRESH })? {
+            for problem in pantry::refresh(
+                &paths,
+                if refresh {
+                    Duration::ZERO
+                } else {
+                    pantry::FRESH
+                },
+            )? {
                 eprintln!("{}", plain(&problem));
             }
             let query = Query {
