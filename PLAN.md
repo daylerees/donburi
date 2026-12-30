@@ -37,7 +37,9 @@ library sits under a CLI and an iced GUI.
    - [x] Login entries, and recovery after a crash
    - [ ] Changing environment live during a session, or restarting into another compositor
    - [ ] Tests under systemd with a real login screen
-   - [ ] Qt themes; stopping systemd and D-Bus from starting disabled components
+   - [x] Stopping systemd and D-Bus from starting other desktop programs during a session
+   - [x] Keeping an environment's programs off the user's normal desktop, when asked
+   - [ ] Qt themes
 3. **Import and export**
    - [x] `.rice` archives with checksums, folders, git, and Stow, yadm and chezmoi layouts
    - [x] Capturing the desktop in use

@@ -185,6 +185,25 @@ fn using_an_environment_and_going_back_keeps_the_users_files() {
 }
 
 #[test]
+fn programs_can_be_kept_off_the_normal_desktop() {
+    let mut gui = Gui::new();
+    gui.write(
+        ".local/share/dbus-1/services/mako.service",
+        "[D-BUS Service]\nName=org.freedesktop.Notifications\nExec=/usr/bin/mako\nSystemdService=mako.service\n",
+    );
+    gui.click("Import");
+    gui.send(Message::Field(example()));
+    gui.click("Look inside");
+    gui.click("Add it");
+    let link = gui.home.join(".config/systemd/user/mako.service");
+    assert!(gui.sees("Your normal desktop") && link.symlink_metadata().is_err());
+    gui.click("Keep them off my normal desktop");
+    assert_eq!(fs::read_link(&link).unwrap(), Path::new("/dev/null"));
+    gui.click("Let them start again");
+    assert!(link.symlink_metadata().is_err());
+}
+
+#[test]
 fn removing_asks_first() {
     let mut gui = Gui::with_example();
     gui.click("Remove");

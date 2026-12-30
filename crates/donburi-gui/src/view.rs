@@ -1,6 +1,7 @@
 //! Every page of the window.
 
 use donburi_core::{
+    activation::{SelfStarter, State},
     packages::Need,
     switch::{Change, Desktop},
 };
@@ -472,6 +473,7 @@ impl App {
             column![
                 column![heading("Programs"), summary.size(15)].spacing(6),
                 list("Not installed", &missing),
+                self.self_starters(&found.self_starters),
                 list("Also needed", &unknown),
                 (!found.commands.is_empty())
                     .then(|| self.commands("To install, run this in a terminal", &found.commands)),
@@ -482,6 +484,40 @@ impl App {
             ]
             .spacing(14)
             .into(),
+        )
+    }
+
+    /// Installing a program can change the user's normal desktop. This says so, and offers a way out.
+    fn self_starters<'a>(&'a self, found: &[SelfStarter]) -> Option<View<'a>> {
+        if found.is_empty() {
+            return None;
+        }
+        let any = |f: fn(&State) -> bool| found.iter().any(|s| f(&s.state));
+        let free = any(|s| matches!(s, State::Free(_)));
+        let undo = any(|s| matches!(s, State::Stopped { by_donburi: true }));
+        let later = any(|s| *s == State::NotInstalled);
+        let button = if free {
+            Some(press(
+                "Keep them off my normal desktop",
+                style::plain_button,
+                self.free(Message::Isolate(true)),
+            ))
+        } else {
+            undo.then(|| {
+                press(
+                    "Let them start again",
+                    style::plain_button,
+                    self.free(Message::Isolate(false)),
+                )
+            })
+        };
+        Some(
+            column![heading("Your normal desktop")]
+                .extend(found.iter().map(|s| body(s.sentence())))
+                .push(later.then(|| small("Come back here after installing to stop that.")))
+                .push(button)
+                .spacing(6)
+                .into(),
         )
     }
 

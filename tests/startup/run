@@ -1,0 +1,15 @@
+#!/bin/sh
+# Checks, with real systemd and D-Bus, that programs do not start by themselves where they should not.
+# Usage: tests/startup/run   Needs Docker 28 or newer and a GPU render node.
+set -eu
+cd "$(dirname "$0")/../.."
+cargo build -q
+docker build -q -t donburi-sessions tests/sessions >/dev/null
+docker build -q -t donburi-startup tests/startup >/dev/null
+box=$(docker run -d --rm --cgroupns=private --security-opt writable-cgroups=true --tmpfs /run --tmpfs /tmp \
+    --cap-add=SYS_NICE --cap-add=SYS_ADMIN --device /dev/dri/renderD128 -v "$PWD:/src:ro" donburi-startup)
+trap 'docker kill "$box" >/dev/null' EXIT
+for _ in $(seq 100); do docker exec "$box" test -S /run/user/1000/bus && break; sleep 0.1; done
+docker exec "$box" chmod a+rw /dev/dri/renderD128
+timeout 60 docker exec -u tester -e HOME=/home/tester -e XDG_RUNTIME_DIR=/run/user/1000 \
+    -e DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus "$box" bash /src/tests/startup/inside

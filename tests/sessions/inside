@@ -56,12 +56,14 @@ tr '\0' ' ' </proc/$(pgrep -x waybar)/cmdline | grep -q 'donburi/envs/.*/live/co
 [ "$(cat ~/.config/waybar/config.jsonc)" = "the user's own" ] && ok "the user's waybar config is in place" || fail "waybar was linked"
 [ "$(look)" = "'prefer-dark'" ] && ok "apps are dark" || fail "appearance: $(look)"
 tr '\0' '\n' </proc/$(pgrep -x waybar)/environ | grep -qE '^(SWAYSOCK|NIRI_SOCKET|HYPRLAND_INSTANCE_SIGNATURE)=.' && ok "components can reach the compositor" || fail "no compositor socket"
+override=/run/tester/dbus-1/services/org.freedesktop.Notifications.service
+[ -f $override ] && ok "other notification programs are held back" || fail "not held back"
 grep -qiE 'NIRI_SOCKET was not set|Is .* running' ~/.local/state/donburi/logs/waybar.log && fail "waybar cannot reach the compositor"
 donburi session "$id" 2>&1 | grep -q "already running" && ok "a second session is refused" || fail "second session"
 donburi off 2>&1 | grep -q "session is running" && ok "switching is refused during a session" || fail "switch in session"
 kill -TERM "$session"
 wait_for "the session ends and components stop" gone
-[ "$(snapshot)" = "$before" ] && ok "the user's files are back" || { diff <(echo "$before") <(snapshot); fail "files"; }
+[ "$(snapshot)" = "$before" ] && [ ! -e $override ] && ok "the user's files are back" || { diff <(echo "$before") <(snapshot); fail "files"; }
 [ "$(look)" = "'prefer-light'" ] && ok "the user's look is back" || fail "look: $(look)"
 
 start # without a name: the one used last
@@ -71,4 +73,4 @@ kill -KILL "$session" "$compositor"; pkill -KILL -x Hyprland; sleep 0.5
 donburi status | grep -q "donburi recover" && ok "a crash is noticed" || fail "crash not noticed"
 donburi recover >/dev/null || fail recover
 wait_for "recovery stops components" gone
-[ "$(snapshot)" = "$before" ] && [ "$(look)" = "'prefer-light'" ] && ok "recovery returns files and look" || { diff <(echo "$before") <(snapshot); fail "recovery"; }
+[ "$(snapshot)" = "$before" ] && [ "$(look)" = "'prefer-light'" ] && [ ! -e $override ] && ok "recovery returns files and look" || { diff <(echo "$before") <(snapshot); fail "recovery"; }

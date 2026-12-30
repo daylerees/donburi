@@ -24,8 +24,14 @@ donburi import examples/quiet-forest   # copy it into Donburi; links and runs no
 donburi login-entry quiet-forest       # make a login screen entry, and say how to install it
 donburi session quiet-forest           # or start it from a console
 donburi disable waybar                 # turn one component off
+donburi isolate quiet-forest           # keep its programs from starting on your normal desktop
 donburi recover                        # put everything right after a crash
 ```
+
+Some programs, such as mako, dunst and SwayNotificationCenter, tell the system that they can show
+notifications. Once installed, they may start by themselves on every desktop, and get in the way of
+the one you normally use. Donburi tells you when an environment has one, and `isolate` stops it.
+Programs that you seem to use yourself are left alone. `isolate --undo` and `remove` undo it.
 
 The compositor and its components are pointed at the environment's own config. Files are linked
 into your home folder only when a program cannot be pointed elsewhere, or when the environment
@@ -66,6 +72,7 @@ read the list, and look at your pictures.
 ```sh
 cargo test           # includes crashes at every step, and hostile archives and repositories
 tests/sessions/run   # real Sway, niri and Hyprland in Docker; needs a GPU render node
+tests/startup/run    # real systemd and D-Bus: programs start only where they should
 tests/programs/run   # starts known programs the way their adapters say, in the same way
 tests/packages/run   # asks seven distributions whether the package names exist
 ```

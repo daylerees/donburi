@@ -1,0 +1,44 @@
+#!/bin/bash
+# Runs in the container, as a user whose systemd and D-Bus are running.
+fail() { echo "  not ok: $1"; tail -20 /tmp/session.log 2>/dev/null; systemctl --user --no-pager status mako.service 2>&1 | head -12; exit 1; }
+ok() { echo "  ok: $1"; }
+until_true() { for _ in $(seq 60); do eval "$1" >/dev/null 2>&1 && return; sleep 0.1; done; return 1; }
+command() { tr '\0' ' ' </proc/"$(pgrep -x mako | head -1)"/cmdline 2>/dev/null; }
+export PATH="$HOME/bin:$PATH"
+mkdir -p ~/bin && cp /src/target/debug/donburi ~/bin/
+systemctl --user is-active basic.target >/dev/null || fail "no systemd for the user"
+
+# The user's normal desktop: Sway, and no notification program of its own.
+printf 'output HEADLESS-1 resolution 1280x720\n' >/tmp/outer
+WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 sway -c /tmp/outer >/tmp/outer.log 2>&1 &
+until_true 'ls /run/user/1000/wayland-?' || fail "no screen"
+outer=$(cd /run/user/1000 && ls -d wayland-? | head -1)
+desktop() { systemctl --user set-environment WAYLAND_DISPLAY="$outer"; }
+desktop
+
+notify-send one; until_true 'pgrep -x mako' && ok "without Donburi's help, mako starts by itself" || fail "mako did not start: this test proves nothing"
+donburi import --yes /src/tests/sessions/packages/sway >/dev/null || fail import
+id=$(donburi list | awk '{print $1}')
+donburi login-entry "$id" | grep -q "donburi isolate" && ok "the user is told" || fail "not told"
+donburi isolate "$id" | sed 's/^/    /'
+until_true '! pgrep -x mako' && ok "it is stopped" || fail "still running"
+timeout 5 notify-send two; sleep 0.5
+pgrep -x mako >/dev/null && fail "it started again" || ok "it does not start by itself any more"
+
+session() { WAYLAND_DISPLAY=$outer setsid donburi session "$id" >/tmp/session.log 2>&1 & session=$!
+    until_true 'pgrep -x mako' || fail "the environment has no mako"
+    sleep 0.5; command | grep -q -- "--config .*/live/" || fail "mako has the wrong config: $(command)"; }
+finish() { kill -TERM "$session"; until_true '! pgrep -x mako && ! kill -0 $session' || fail "the session did not end"; desktop; }
+session; ok "the environment still gets its own mako"; finish
+
+donburi isolate "$id" --undo >/dev/null
+session
+[ "$(systemctl --user is-enabled dunst.service mako.service 2>/dev/null | sort -u)" = masked-runtime ] || systemctl --user is-enabled mako.service | grep -q masked-runtime && ok "during a session, systemd holds others back" || fail "not masked"
+pkill -x mako; until_true '! pgrep -x mako'; timeout 5 notify-send three; sleep 0.5
+pgrep -x mako >/dev/null && fail "D-Bus started $(command)" || ok "during a session, D-Bus does not start an unstyled one"
+finish
+systemctl --user is-enabled mako.service | grep -q masked && fail "still masked" || ok "after the session, nothing is held back"
+notify-send four; until_true 'pgrep -x mako' && ok "undoing it lets mako start by itself again" || fail "undo"
+systemctl --user stop mako.service
+donburi isolate "$id" >/dev/null; donburi remove --yes "$id" >/dev/null
+[ -L ~/.config/systemd/user/mako.service ] && fail "left behind" || ok "removing the environment undoes it too"

@@ -25,6 +25,7 @@ use signal_hook::{
 };
 
 use crate::{
+    activation,
     adapter::{Adapter, Config, Display},
     appearance, check,
     common::Start,
@@ -461,6 +462,9 @@ pub fn run(store: &Store, env: &Env, donburi: &Path) -> Result<()> {
         if let Err(e) = appearance::apply(paths, &env.manifest.appearance) {
             eprintln!("warning: the look of apps was not changed: {e}");
         }
+        if let Err(e) = activation::hold_back(env, paths) {
+            eprintln!("warning: other desktop programs may start by themselves: {e}");
+        }
         wait(&launch, signals)
     })();
     forget_variables(&launch.variables);
@@ -496,7 +500,10 @@ pub(crate) fn clean_up(store: &Store) -> Result<bool> {
     stop_components(&store.paths);
     let look = appearance::restore(&store.paths);
     let links = Switcher::open(store.clone())?.end_session();
-    look.and(links)
+    let held = activation::let_go(&store.paths);
+    // Every step is tried, even when one before it failed.
+    let (look, links, held) = (look?, links?, held?);
+    Ok(look || links || held)
 }
 
 /// Puts things right after a crash. Returns whether there was anything to do. Does nothing

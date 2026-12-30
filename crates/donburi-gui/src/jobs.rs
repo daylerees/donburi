@@ -3,6 +3,7 @@
 use std::{path::PathBuf, process::Command, sync::Arc};
 
 use donburi_core::{
+    activation::{self, SelfStarter},
     check,
     common::{Role, Start},
     convert::{self, Options},
@@ -52,6 +53,8 @@ pub struct Found {
 pub struct Programs {
     pub needs: Needs,
     pub commands: Vec<String>,
+    /// Programs that can start by themselves on the normal desktop.
+    pub self_starters: Vec<SelfStarter>,
 }
 
 #[derive(Clone)]
@@ -84,6 +87,11 @@ pub enum Job {
         on: bool,
     },
     Remove(Env),
+    /// Keep its programs from starting by themselves on the normal desktop, or let them again.
+    Isolate {
+        env: Env,
+        on: bool,
+    },
     Login(Env),
     Recover,
     Open(PathBuf),
@@ -106,6 +114,7 @@ pub enum Done {
     Planned(Desktop, Vec<Change>),
     Switched(Desktop),
     Toggled,
+    Isolated,
     Removed,
     Login(Vec<String>),
     Recovered,
@@ -126,7 +135,11 @@ impl Job {
                     Some(distro) => {
                         let needs = packages::needs(&env, distro)?;
                         let commands = needs.commands(distro);
-                        Some(Arc::new(Programs { needs, commands }))
+                        Some(Arc::new(Programs {
+                            needs,
+                            commands,
+                            self_starters: activation::self_starters(&env, paths),
+                        }))
                     }
                     None => None,
                 };
@@ -197,6 +210,14 @@ impl Job {
             Job::Remove(env) => {
                 Switcher::open(store)?.remove(&env)?;
                 Done::Removed
+            }
+            Job::Isolate { env, on } => {
+                if on {
+                    activation::isolate(&store, &env)?;
+                } else {
+                    activation::allow(&store, &env)?;
+                }
+                Done::Isolated
             }
             Job::Login(env) => {
                 Done::Login(session::login_entry(paths, Some(&env), &cli()?)?.commands)

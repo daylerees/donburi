@@ -6,6 +6,7 @@ use std::{
 
 use clap::{Parser, Subcommand, ValueEnum};
 use donburi_core::{
+    activation::{self, State},
     adapter, check,
     convert::{self, Options},
     docs,
@@ -15,7 +16,7 @@ use donburi_core::{
     privacy::Identity,
     session,
     source::{self, Review},
-    store::{Error, Paths, Store},
+    store::{Env, Error, Paths, Store},
     switch::{self, Change, Desktop, Switcher},
 };
 
@@ -107,6 +108,13 @@ enum Command {
         /// Environment to change, if not the one in use
         #[arg(long)]
         env: Option<String>,
+    },
+    /// Stop an environment's programs from starting by themselves on your normal desktop
+    Isolate {
+        name: String,
+        /// Let them start by themselves again
+        #[arg(long)]
+        undo: bool,
     },
     /// Delete an environment, with your changes to it
     Remove {
@@ -352,9 +360,10 @@ fn manage(command: Command) -> Result<String, Error> {
             format!("Wrote {}\n", output.display())
         }
         Command::Packages { name } => {
+            let env = store.find(&name)?;
             let distro = packages::distro()
                 .ok_or_else(|| Error::new("Donburi does not know this distribution's packages"))?;
-            let needs = packages::needs(&store.find(&name)?, distro)?;
+            let needs = packages::needs(&env, distro)?;
             let lines = |needs: &[packages::Need]| -> Vec<String> {
                 let known = |n: &packages::Need| {
                     if n.packages.is_some() {
@@ -376,7 +385,7 @@ fn manage(command: Command) -> Result<String, Error> {
                 missing
             };
             format!(
-                "{missing}{}{}{}{}",
+                "{missing}{}{}{}{}{}",
                 list("Also needed", &lines(&needs.unknown)),
                 list("To install, run", &commands),
                 if distro == donburi_core::common::Distro::Alpine && !commands.is_empty() {
@@ -387,7 +396,8 @@ fn manage(command: Command) -> Result<String, Error> {
                 list(
                     "Donburi does not know what these need, so check them yourself",
                     &needs.others
-                )
+                ),
+                self_starting(&env, &paths)
             )
         }
         Command::Switch { name, dry_run } => {
@@ -426,9 +436,10 @@ fn manage(command: Command) -> Result<String, Error> {
             let env = name.map(|n| store.find(&n)).transpose()?;
             let entry = session::login_entry(&paths, env.as_ref(), &this()?)?;
             format!(
-                "Made {}\nTo add it to the login screen, run:\n  {}\n",
+                "Made {}\nTo add it to the login screen, run:\n  {}\n{}",
                 entry.file.display(),
-                entry.commands.join("\n  ")
+                entry.commands.join("\n  "),
+                env.map(|e| self_starting(&e, &paths)).unwrap_or_default()
             )
         }
         Command::Recover => match session::recover(&store)? {
@@ -437,6 +448,28 @@ fn manage(command: Command) -> Result<String, Error> {
         },
         Command::Enable { component, env } => set_enabled(&paths, &store, &component, env, true)?,
         Command::Disable { component, env } => set_enabled(&paths, &store, &component, env, false)?,
+        Command::Isolate { name, undo: false } => {
+            let env = store.find(&name)?;
+            let stopped = activation::isolate(&store, &env)?;
+            let lines: Vec<_> = activation::self_starters(&env, &paths)
+                .iter()
+                .map(activation::SelfStarter::sentence)
+                .collect();
+            if stopped.is_empty() && lines.is_empty() {
+                "None of its programs start by themselves\n".into()
+            } else {
+                let undo = format!("To undo this: donburi isolate {} --undo\n", env.id());
+                let undo = if stopped.is_empty() { "" } else { &undo };
+                format!("{}{undo}", list("On your normal desktop", &lines))
+            }
+        }
+        Command::Isolate { name, undo: true } => {
+            if activation::allow(&store, &store.find(&name)?)? {
+                "Its programs can start by themselves again\n".into()
+            } else {
+                "Donburi had not stopped any of its programs\n".into()
+            }
+        }
         Command::Remove { name, yes } => {
             let env = store.find(&name)?;
             if !yes {
@@ -527,6 +560,28 @@ fn describe_draft(d: &Draft) -> String {
         list("Metadata removed from", &d.cleaned),
         list("Not text, so look at these yourself", &d.search.unread),
         list("Looks private", &findings),
+    )
+}
+
+/// Programs that could take a job on the user's normal desktop, and what to do about it.
+fn self_starting(env: &Env, paths: &Paths) -> String {
+    let found = activation::self_starters(env, paths);
+    let lines: Vec<_> = found
+        .iter()
+        .filter(|s| !matches!(s.state, State::Stopped { .. }))
+        .map(activation::SelfStarter::sentence)
+        .collect();
+    let now = found.iter().any(|s| matches!(s.state, State::Free(_)));
+    let later = found.iter().any(|s| s.state == State::NotInstalled);
+    let when = match (now, later) {
+        (true, _) => "To stop that, run",
+        (false, true) => "To stop that, run this after installing",
+        (false, false) => return list("Take care", &lines),
+    };
+    format!(
+        "{}{when}:\n  donburi isolate {}\n",
+        list("Take care", &lines),
+        env.id()
     )
 }
 

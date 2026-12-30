@@ -93,6 +93,10 @@ pub struct Paths {
     pub config: PathBuf,
     pub data: PathBuf,
     pub state: PathBuf,
+    /// Emptied by the system at logout.
+    pub runtime: PathBuf,
+    /// Where installed programs keep shared files, the user's own folder first.
+    pub shared: Vec<PathBuf>,
 }
 
 impl Paths {
@@ -103,6 +107,8 @@ impl Paths {
             config: home.join(".config"),
             data: home.join(".local/share"),
             state: home.join(".local/state"),
+            runtime: home.join(".local/state/donburi/runtime"),
+            shared: vec![home.join(".local/share")],
         }
     }
 
@@ -119,11 +125,17 @@ impl Paths {
             ("XDG_CONFIG_HOME", &mut paths.config),
             ("XDG_DATA_HOME", &mut paths.data),
             ("XDG_STATE_HOME", &mut paths.state),
+            ("XDG_RUNTIME_DIR", &mut paths.runtime),
         ] {
             if let Some(set) = folder(name) {
                 *path = set;
             }
         }
+        let shared = std::env::var_os("XDG_DATA_DIRS").filter(|d| !d.is_empty());
+        let shared = shared.unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+        paths.shared = std::iter::once(paths.data.clone())
+            .chain(std::env::split_paths(&shared))
+            .collect();
         Ok(paths)
     }
 

@@ -76,6 +76,7 @@ pub enum Message {
     Compositor(String),
     Toggle(String, bool),
     KeepChoices(bool),
+    Isolate(bool),
     PrivateIsFine(bool),
     Recover,
     Dismiss,
@@ -357,6 +358,11 @@ impl App {
                     );
                 }
             }
+            Message::Isolate(on) => {
+                if let Some(env) = self.env() {
+                    return self.ask("Saving", Job::Isolate { env, on });
+                }
+            }
             Message::PrivateIsFine(on) => self.private_is_fine = on,
             Message::Recover => return self.ask("Putting things right", Job::Recover),
             Message::Dismiss => self.notice = None,
@@ -557,6 +563,7 @@ impl App {
                 }
                 reload()
             }
+            Done::Isolated => reload(),
             Done::Removed => {
                 self.home();
                 self.chosen = None;

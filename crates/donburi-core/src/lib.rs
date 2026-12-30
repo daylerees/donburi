@@ -1,5 +1,6 @@
 //! Donburi's formats, checks, documentation and switching, shared by the CLI and the GUI.
 
+pub mod activation;
 pub mod adapter;
 pub mod appearance;
 pub mod archive;

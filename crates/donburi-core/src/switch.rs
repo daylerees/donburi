@@ -19,6 +19,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    activation,
     check::{self, Severity},
     session,
     store::{Doing, Env, Error, Link, Paths, Result, Store, exists, read_toml, write_toml},
@@ -134,7 +135,7 @@ fn is_ours(path: &Path, paths: &Paths) -> bool {
 }
 
 /// Where the user's own file goes while a link has its place.
-fn aside(target: &Path) -> PathBuf {
+pub(crate) fn aside(target: &Path) -> PathBuf {
     let name = target.file_name().unwrap_or_default().to_string_lossy();
     target.with_file_name(format!(".{name}.donburi-original"))
 }
@@ -340,6 +341,7 @@ impl Switcher {
             self.state.previous = None;
             self.save()?;
         }
+        activation::forget(&self.store, env)?;
         self.store.delete(env)
     }
 
