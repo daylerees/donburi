@@ -6,7 +6,8 @@ use std::{
     io::{BufRead, BufReader, Cursor, Seek},
     path::{Path, PathBuf},
     process::Command,
-    sync::Arc,
+    sync::{Arc, LazyLock, Mutex, mpsc},
+    thread,
     time::Duration,
 };
 
@@ -29,7 +30,7 @@ use donburi_core::{
     switch::{self, Change, Desktop, Status, Switcher},
     update::{self, Update},
 };
-use iced::widget::image::Handle;
+use iced::{futures::channel::oneshot, widget::image::Handle};
 
 /// Pictures come from other people's packages, so their size is limited.
 const MAX_SIDE: u32 = 16_384;
@@ -89,6 +90,13 @@ pub fn cover(found: &pantry::Found) -> (String, String) {
     (found.address(), found.rice.entry.commit.clone())
 }
 
+/// The file name under which an environment's small picture is kept.
+pub const THUMB: &str = "";
+
+/// The most room a picture is given, and a small one.
+const LARGE: (u32, u32) = (1600, 1000);
+const SMALL: (u32, u32) = (192, 120);
+
 /// Something found in a folder, `.rice` file or repository, and not imported yet.
 pub struct Found {
     pub package: Package,
@@ -115,8 +123,12 @@ pub enum Job {
         fetch: Option<Duration>,
     },
     AddPantry(String),
-    /// Reads the small pictures of these.
-    Covers(Vec<pantry::Found>),
+    /// Whether the desktop wants things to move.
+    Motion,
+    /// Reads the picture of a rice in the pantry.
+    Cover(pantry::Found),
+    /// Reads an environment's first picture, for the list.
+    Thumb(Env),
     Picture(Env, String),
     Programs(Env),
     Fetch {
@@ -185,7 +197,7 @@ pub enum Done {
     Loaded(Vec<Item>, Status),
     Looked,
     Shelf(Arc<Shelf>),
-    Covers(Vec<((String, String), Option<Handle>)>),
+    Motion(bool),
     /// Environment, file, and the picture if it can be shown.
     Picture(String, String, Option<Handle>),
     /// Nothing if this distribution is not known.
@@ -214,7 +226,43 @@ pub enum Done {
     Opened,
 }
 
+type Work = Box<dyn FnOnce() + Send>;
+
+/// Pictures are read by a few threads, however many come into view at once.
+static READERS: LazyLock<mpsc::Sender<Work>> = LazyLock::new(|| {
+    let (send, receive) = mpsc::channel::<Work>();
+    let receive = Arc::new(Mutex::new(receive));
+    for _ in 0..3 {
+        let receive = receive.clone();
+        thread::spawn(move || {
+            loop {
+                let next = receive.lock().ok().and_then(|r| r.recv().ok());
+                let Some(work) = next else { return };
+                // A picture that cannot be read must not end the thread.
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work));
+            }
+        });
+    }
+    send
+});
+
 impl Job {
+    /// Runs it on another thread. `iced` begins tasks on the window's own thread, where a job
+    /// would keep the window from being drawn.
+    pub fn start(self, paths: Paths) -> oneshot::Receiver<Result<Done, Error>> {
+        let (send, receive) = oneshot::channel();
+        let picture = matches!(self, Job::Cover(_) | Job::Thumb(_) | Job::Picture(..));
+        let work = Box::new(move || {
+            let _ = send.send(self.run(&paths));
+        });
+        if picture {
+            let _ = READERS.send(work);
+        } else {
+            thread::spawn(work);
+        }
+        receive
+    }
+
     pub fn run(self, paths: &Paths) -> Result<Done, Error> {
         let store = Store::new(paths.clone());
         Ok(match self {
@@ -240,16 +288,20 @@ impl Job {
                 pantry::add(paths, "main", &address)?;
                 Done::Shelf(Arc::new(shelf(paths, None)?))
             }
-            Job::Covers(all) => Done::Covers(
-                all.iter()
-                    .map(|f| {
-                        let data = f.pantry.picture(paths, &f.rice);
-                        (cover(f), data.and_then(|d| small(Cursor::new(d))))
-                    })
-                    .collect(),
-            ),
+            Job::Motion => Done::Motion(motion()),
+            Job::Cover(found) => {
+                let data = found.pantry.picture(paths, &found.rice);
+                let shown = data.and_then(|d| fit(Cursor::new(d), LARGE));
+                let (id, commit) = cover(&found);
+                Done::Picture(id, commit, shown)
+            }
+            Job::Thumb(env) => {
+                let first = env.manifest.package.previews.first();
+                let shown = first.and_then(|p| picture(&env, &p.file, SMALL));
+                Done::Picture(env.id().into(), THUMB.into(), shown)
+            }
             Job::Picture(env, file) => {
-                let shown = picture(&env, &file);
+                let shown = picture(&env, &file, LARGE);
                 Done::Picture(env.id().into(), file, shown)
             }
             Job::Details { env, to, alts } => {
@@ -261,7 +313,7 @@ impl Job {
                 Done::Pictured
             }
             Job::Photograph(env) => {
-                std::thread::sleep(std::time::Duration::from_secs(5));
+                thread::sleep(std::time::Duration::from_secs(5));
                 photo::add(&store, &env, "")?;
                 Done::Pictured
             }
@@ -392,7 +444,7 @@ impl Job {
                 let mut child = Command::new("xdg-open").arg(&path).spawn().map_err(|e| {
                     Error::new(format!("cannot open {} with xdg-open: {e}", path.display()))
                 })?;
-                std::thread::spawn(move || child.wait());
+                thread::spawn(move || child.wait());
                 Done::Opened
             }
         })
@@ -526,24 +578,38 @@ fn item(paths: &Paths, env: Env, news: Option<News>, cli: Option<&Path>) -> Item
     }
 }
 
+/// The setting that GNOME has for this, and that others read too. It is on unless turned off.
+fn motion() -> bool {
+    let asked = Command::new("gsettings")
+        .args(["get", "org.gnome.desktop.interface", "enable-animations"])
+        .output();
+    !asked.is_ok_and(|out| out.stdout.starts_with(b"false"))
+}
+
 /// One of the package's screenshots, made small enough to draw quickly.
-fn picture(env: &Env, file: &str) -> Option<Handle> {
+fn picture(env: &Env, file: &str, room: (u32, u32)) -> Option<Handle> {
     let package = env.dir.join("package").canonicalize().ok()?;
     let file = package.join(file).canonicalize().ok()?;
     if !file.starts_with(&package) {
         return None;
     }
-    small(BufReader::new(File::open(file).ok()?))
+    fit(BufReader::new(File::open(file).ok()?), room)
 }
 
-fn small(data: impl BufRead + Seek) -> Option<Handle> {
+fn fit(data: impl BufRead + Seek, (width, height): (u32, u32)) -> Option<Handle> {
     let mut reader = image::ImageReader::new(data).with_guessed_format().ok()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(MAX_SIDE);
     limits.max_image_height = Some(MAX_SIDE);
     limits.max_alloc = Some(MAX_MEMORY);
     reader.limits(limits);
-    let small = reader.decode().ok()?.thumbnail(1600, 1000).into_rgba8();
+    let picture = reader.decode().ok()?;
+    let small = if picture.width() > width || picture.height() > height {
+        picture.thumbnail(width, height)
+    } else {
+        picture
+    }
+    .into_rgba8();
     Some(Handle::from_rgba(
         small.width(),
         small.height(),

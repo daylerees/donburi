@@ -4,7 +4,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     path::PathBuf,
     sync::Arc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use donburi_core::{
@@ -16,15 +16,18 @@ use donburi_core::{
     switch::{Change, Desktop, Status},
     update::Update,
 };
+use iced::futures::TryFutureExt;
 use iced::{
-    Subscription, Task, Theme, clipboard, event, keyboard, system,
+    Color, Subscription, Task, Theme, clipboard, event, keyboard, system,
     theme::Mode,
     widget::{image::Handle, operation, scrollable},
     window,
 };
+use iced_runtime::image::{self, Allocation};
 
 use crate::{
-    jobs::{Card, Done, Found, Item, Job, Programs, Secret, Shelf, by_hand, cover},
+    art,
+    jobs::{Card, Done, Found, Item, Job, Programs, Secret, Shelf, THUMB, by_hand, cover},
     style,
 };
 
@@ -32,8 +35,15 @@ use crate::{
 pub const PAGE: &str = "page";
 pub const FIELD: &str = "field";
 
-/// Cards on the pantry page. More are found by searching.
-pub const CARDS: usize = 60;
+/// Cards that are added to the pantry page each time its end comes near.
+pub const CARDS: usize = 24;
+
+/// How long things take to appear.
+const FADE: Duration = Duration::from_millis(220);
+/// How long something may take before the window says that it is going on.
+const PATIENCE: Duration = Duration::from_millis(250);
+/// How long a message without details stays.
+const STAY: Duration = Duration::from_secs(5);
 
 /// What fills the main part of the window.
 pub enum Page {
@@ -52,6 +62,41 @@ pub enum Page {
     /// Asks for the password, where the desktop has no window for that. Also gives the commands
     /// that do the same in a terminal.
     Password(Vec<String>),
+}
+
+impl Page {
+    /// Whether it is asked on top of the environment's page.
+    pub fn is_dialog(&self) -> bool {
+        matches!(self, Page::Use(..) | Page::Remove | Page::Password(_))
+    }
+}
+
+/// What is shown about the chosen environment.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Tab {
+    #[default]
+    Parts,
+    Programs,
+    Files,
+}
+
+/// A picture, which is only read once it is about to be seen.
+#[derive(Debug, Clone)]
+pub enum Picture {
+    Loading,
+    /// It cannot be shown.
+    Broken,
+    /// Since when it is there, so that it can fade in, and what keeps it on the graphics card.
+    Ready(Handle, Instant, #[allow(dead_code)] Option<Allocation>),
+}
+
+/// A picture that came into view.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Want {
+    /// The small one of an environment, by its id.
+    Thumb(String),
+    /// Of a rice in the pantry, by its address.
+    Cover(String),
 }
 
 /// What the password is for.
@@ -145,6 +190,23 @@ pub struct Notice {
     pub bad: bool,
     pub title: String,
     pub lines: Vec<String>,
+    since: Instant,
+}
+
+impl Notice {
+    fn new(bad: bool, title: impl Into<String>, lines: Vec<String>) -> Self {
+        Notice {
+            bad,
+            title: title.into(),
+            lines,
+            since: Instant::now(),
+        }
+    }
+
+    /// Only what is read at a glance goes away by itself.
+    fn passes(&self) -> bool {
+        !self.bad && self.lines.is_empty()
+    }
 }
 
 pub struct App {
@@ -153,14 +215,26 @@ pub struct App {
     pub status: Option<Status>,
     pub chosen: Option<String>,
     pub page: Page,
-    /// By environment and file. Without a handle if it cannot be shown.
-    pub pictures: BTreeMap<(String, String), Option<Handle>>,
+    /// By environment and file. Those that nobody looked at yet are not here.
+    pub pictures: BTreeMap<(String, String), Picture>,
+    /// Raised when pictures are forgotten, so that those in view are asked for again.
+    pub round: usize,
+    pub tab: Tab,
+    /// Whether the picture is shown as large as the window.
+    pub zoom: bool,
+    /// How many cards the pantry page has so far.
+    pub cards: usize,
+    /// Address of the rice that is being fetched from the pantry.
+    pub looking: Option<String>,
+    /// The first look at the environments or their programs failed, so nothing is on its way.
+    pub stalled: bool,
     pub form: Form,
     /// Files that both sides changed, and of which the new one is wanted.
     pub take: BTreeSet<String>,
     pub programs: Option<(String, Option<Arc<Programs>>)>,
     /// What is being done, while buttons that change something are off.
     pub busy: Option<&'static str>,
+    busy_since: Option<Instant>,
     pub notice: Option<Notice>,
     /// Import: address or path. Create: name. Export: file to write.
     pub field: String,
@@ -173,15 +247,38 @@ pub struct App {
     pub shelf: Option<Arc<Shelf>>,
     pub query: Query,
     /// The package that is looked at came from the pantry page, so going back leads there.
-    from_pantry: bool,
+    pub from_pantry: bool,
     /// Typed, and forgotten as soon as it was used or the page is left.
     pub password: String,
     pub pending: Option<Pending>,
     dark: bool,
+    /// The desktop asks for no movement.
+    still: bool,
+    /// The time that is drawn. It only runs while something moves.
+    now: Instant,
+    born: Instant,
+    /// When the page, and the dialog on it, were opened.
+    turned: Option<Instant>,
+    opened: Option<Instant>,
+    /// The colour the window has, the one it had, and since when.
+    tint: (Color, Color, Option<Instant>),
+    /// Where the pantry page was scrolled to.
+    pantry_at: f32,
 }
 
 #[derive(Clone)]
 pub enum Message {
+    /// The next picture of something that moves.
+    Frame(Instant),
+    Want(Want),
+    Uploaded((String, String), Handle, Option<Allocation>),
+    /// The end of the cards is near.
+    MoreCards,
+    Scrolled(f32),
+    Tab(Tab),
+    Zoom(bool),
+    /// Read the environments again, after that failed.
+    Retry,
     Choose(String),
     Go(Go),
     Back,
@@ -257,10 +354,13 @@ pub enum Effect {
     Run(Box<Job>, Kind),
     Browse(Browse),
     Copy(String),
+    /// Gets a picture ready to be drawn. Large ones take a moment.
+    Upload((String, String), Handle),
 }
 
 impl App {
     pub fn new(paths: Paths) -> Self {
+        let now = Instant::now();
         App {
             paths,
             items: Vec::new(),
@@ -268,10 +368,17 @@ impl App {
             chosen: None,
             page: Page::Home,
             pictures: BTreeMap::new(),
+            round: 0,
+            tab: Tab::default(),
+            zoom: false,
+            cards: CARDS,
+            looking: None,
+            stalled: false,
             form: Form::default(),
             take: BTreeSet::new(),
             programs: None,
             busy: None,
+            busy_since: None,
             notice: None,
             field: String::new(),
             choices: Vec::new(),
@@ -285,25 +392,141 @@ impl App {
             password: String::new(),
             pending: None,
             dark: false,
+            still: false,
+            now,
+            born: now,
+            turned: None,
+            opened: None,
+            tint: (style::BLUE, style::BLUE, None),
+            pantry_at: 0.0,
         }
     }
 
     pub fn start(paths: Paths) -> (Self, Task<Message>) {
         let app = App::new(paths);
         let load = app.perform(Effect::Run(Box::new(Job::Load), Kind::Quiet));
+        let motion = app.perform(Effect::Run(Box::new(Job::Motion), Kind::Quiet));
         let news = app.perform(Effect::Run(Box::new(Job::LookForNews), Kind::Quiet));
         (
             app,
-            Task::batch([load, news, system::theme().map(Message::Mode)]),
+            Task::batch([load, news, motion, system::theme().map(Message::Mode)]),
         )
     }
 
     pub fn theme(&self) -> Theme {
-        style::theme(self.dark)
+        let (to, from, since) = self.tint;
+        style::theme(self.dark, style::mix(from, to, self.shown(since)))
+    }
+
+    /// How far something that started then has appeared, from 0 to 1.
+    pub fn shown(&self, since: Option<Instant>) -> f32 {
+        let Some(since) = since.filter(|_| !self.still) else {
+            return 1.0;
+        };
+        let part = self.now.saturating_duration_since(since).as_secs_f32() / FADE.as_secs_f32();
+        1.0 - (1.0 - part.min(1.0)).powi(3)
+    }
+
+    pub fn page_shown(&self) -> f32 {
+        self.shown(self.turned)
+    }
+
+    pub fn dialog_shown(&self) -> f32 {
+        self.shown(self.opened)
+    }
+
+    /// Seconds, for what moves for as long as something takes.
+    pub fn clock(&self) -> f32 {
+        if self.still {
+            return 0.0;
+        }
+        self.now.saturating_duration_since(self.born).as_secs_f32()
+    }
+
+    /// What is left of the time that a message stays, if it goes away by itself.
+    pub fn stays(&self, notice: &Notice) -> Option<f32> {
+        (notice.passes() && !self.still).then(|| {
+            let gone = self.now.saturating_duration_since(notice.since);
+            1.0 - (gone.as_secs_f32() / STAY.as_secs_f32()).min(1.0)
+        })
+    }
+
+    pub fn notice_shown(&self, notice: &Notice) -> f32 {
+        self.shown(Some(notice.since))
+    }
+
+    /// What is being done, once that takes long enough to be worth showing. Most things are over
+    /// before, and the window should not blink for them.
+    pub fn waiting(&self) -> Option<&'static str> {
+        let new = |since| self.now.saturating_duration_since(since) < PATIENCE;
+        self.busy
+            .filter(|_| self.still || !self.busy_since.is_some_and(new))
+    }
+
+    /// Whether the window must be drawn again and again.
+    fn moves(&self) -> bool {
+        let new = |since: Option<Instant>| self.shown(since) < 1.0;
+        !self.still
+            && (self.busy.is_some()
+                || (!self.stalled && (self.status.is_none() || self.checking_programs()))
+                || self
+                    .notice
+                    .as_ref()
+                    .is_some_and(|n| n.passes() || self.notice_shown(n) < 1.0)
+                || new(self.turned)
+                || new(self.opened)
+                || new(self.tint.2)
+                || self.pictures.values().any(|p| match p {
+                    Picture::Loading => true,
+                    Picture::Broken => false,
+                    Picture::Ready(_, since, _) => new(Some(*since)),
+                }))
+    }
+
+    /// Whether it is not known yet which programs the chosen environment needs.
+    pub fn checking_programs(&self) -> bool {
+        self.item().is_some_and(|item| {
+            self.programs
+                .as_ref()
+                .is_none_or(|(id, _)| id != item.env.id())
+        })
+    }
+
+    /// The colour of what is looked at.
+    fn accent(&self) -> Color {
+        let own = match &self.page {
+            Page::Pantry | Page::Import | Page::Create => None,
+            Page::Review(found) => art::colour(&found.manifest.appearance.palette, "accent"),
+            _ => self
+                .item()
+                .and_then(|i| art::colour(&i.env.manifest.appearance.palette, "accent")),
+        };
+        own.unwrap_or(style::BLUE)
+    }
+
+    /// The page behind any dialog.
+    fn place(&self) -> (std::mem::Discriminant<Page>, Option<String>) {
+        let page = if self.page.is_dialog() {
+            &Page::Home
+        } else {
+            &self.page
+        };
+        // The pages that are not about an environment stay when another is chosen.
+        let about = !matches!(page, Page::Pantry | Page::Import | Page::Create);
+        (
+            std::mem::discriminant(page),
+            self.chosen.clone().filter(|_| about),
+        )
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
+        let frames = if self.moves() {
+            window::frames().map(Message::Frame)
+        } else {
+            Subscription::none()
+        };
         Subscription::batch([
+            frames,
             system::theme_changes().map(Message::Mode),
             event::listen_with(|event, _, _| match event {
                 iced::Event::Window(window::Event::Focused) => Some(Message::Focused),
@@ -317,33 +540,72 @@ impl App {
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
-        let asked = matches!(message, Message::Go(_));
-        let before = (std::mem::discriminant(&self.page), self.chosen.clone());
+        if let Message::Frame(now) = message {
+            self.now = now;
+            let over = |n: &Notice| self.stays(n).is_some_and(|left| left <= 0.0);
+            if self.notice.as_ref().is_some_and(over) {
+                self.notice = None;
+            }
+            return Task::none();
+        }
+        let before = self.place();
+        let (dialog, review) = (self.page.is_dialog(), matches!(self.page, Page::Review(_)));
         let effects = self.step(message);
         let tasks = Task::batch(effects.into_iter().map(|e| self.perform(e)));
-        if !asked && before == (std::mem::discriminant(&self.page), self.chosen.clone()) {
+        self.now = Instant::now();
+        let accent = self.accent();
+        if accent != self.tint.0 {
+            let (to, from, since) = self.tint;
+            let current = style::mix(from, to, self.shown(since));
+            self.tint = (accent, current, Some(self.now));
+        }
+        let opened = self.page.is_dialog() && !dialog;
+        if opened {
+            self.opened = Some(self.now);
+        }
+        let turned = before != self.place();
+        if turned {
+            self.turned = Some(self.now);
+        }
+        if !turned && !opened {
             return tasks;
         }
-        // A new page is read from its top, and is ready to type in.
-        let top = operation::snap_to(PAGE, scrollable::RelativeOffset::START);
+        // A new page is read from its top, and is ready to type in. The pantry is returned to
+        // where it was left.
+        let scroll = if !turned {
+            Task::none()
+        } else if review && matches!(self.page, Page::Pantry) {
+            let y = Some(self.pantry_at);
+            operation::scroll_to(PAGE, scrollable::AbsoluteOffset { x: None, y })
+        } else {
+            operation::snap_to(PAGE, scrollable::RelativeOffset::START)
+        };
         let focus = match self.page {
             Page::Pantry | Page::Import | Page::Create | Page::Update | Page::Password(_) => {
                 operation::focus(FIELD)
             }
             _ => Task::none(),
         };
-        Task::batch([tasks, top.chain(focus)])
+        Task::batch([tasks, scroll.chain(focus)])
     }
 
     fn perform(&self, effect: Effect) -> Task<Message> {
         match effect {
             Effect::Run(job, kind) => {
                 let paths = self.paths.clone();
-                Task::perform(async move { job.run(&paths) }, move |r| {
-                    Message::Done(Box::new(r), kind)
-                })
+                // If the job is lost, that is told like any other failure.
+                let lost = |_| Err(Error::new("something went wrong inside Donburi"));
+                let answer = job.start(paths).unwrap_or_else(lost);
+                Task::perform(answer, move |r| Message::Done(Box::new(r), kind))
             }
             Effect::Copy(text) => clipboard::write(text),
+            // Before the window is open there is nothing to upload to, and no answer.
+            Effect::Upload(key, handle) => {
+                image::allocate(handle.clone()).collect().map(move |done| {
+                    let kept = done.into_iter().flatten().next();
+                    Message::Uploaded(key.clone(), handle.clone(), kept)
+                })
+            }
             Effect::Browse(what) => {
                 let dialog = rfd::AsyncFileDialog::new();
                 let name = self.field.rsplit('/').next().unwrap_or_default().to_owned();
@@ -401,6 +663,7 @@ impl App {
             return Vec::new();
         }
         self.busy = Some(doing);
+        self.busy_since = Some(Instant::now());
         self.notice = None;
         vec![Effect::Run(Box::new(job), Kind::Asked)]
     }
@@ -440,33 +703,49 @@ impl App {
             .collect()
     }
 
-    /// Gets the pictures of the cards that are shown and have none yet.
-    fn covers(&mut self) -> Vec<Effect> {
-        let new: Vec<_> = self
-            .cards()
-            .into_iter()
-            .take(CARDS)
-            .filter(|c| !self.pictures.contains_key(&cover(&c.found)))
-            .map(|c| c.found.clone())
-            .collect();
-        if new.is_empty() {
-            return Vec::new();
+    /// Reads a picture that came into view, unless that was done.
+    fn want(&mut self, want: Want) -> Vec<Effect> {
+        let (key, job) = match want {
+            Want::Thumb(id) => {
+                let Some(item) = self.items.iter().find(|i| i.env.id() == id) else {
+                    return Vec::new();
+                };
+                ((id, THUMB.to_owned()), Job::Thumb(item.env.clone()))
+            }
+            Want::Cover(address) => {
+                let cards = self.shelf.iter().flat_map(|s| &s.cards);
+                let Some(card) = cards.into_iter().find(|c| c.found.address() == address) else {
+                    return Vec::new();
+                };
+                (cover(&card.found), Job::Cover(card.found.clone()))
+            }
+        };
+        self.load(key, job).into_iter().collect()
+    }
+
+    fn load(&mut self, key: (String, String), job: Job) -> Option<Effect> {
+        if self.pictures.contains_key(&key) {
+            return None;
         }
-        // So that they are not asked for twice.
-        self.pictures.extend(new.iter().map(|f| (cover(f), None)));
-        vec![Effect::Run(Box::new(Job::Covers(new)), Kind::Quiet)]
+        self.pictures.insert(key, Picture::Loading);
+        Some(Effect::Run(Box::new(job), Kind::Quiet))
+    }
+
+    /// Reads all pictures again, as the files may be other ones now.
+    fn forget_pictures(&mut self) {
+        self.pictures.clear();
+        self.round += 1;
     }
 
     fn tell(&mut self, title: impl Into<String>, lines: Vec<String>) {
-        self.notice = Some(Notice {
-            bad: false,
-            title: title.into(),
-            lines,
-        });
+        self.notice = Some(Notice::new(false, title, lines));
     }
 
     /// Picks an environment, and looks up what is shown about it.
     fn choose(&mut self, id: Option<String>) -> Vec<Effect> {
+        if self.chosen != id {
+            self.zoom = false;
+        }
         self.chosen = id;
         let Some(env) = self.env() else {
             return Vec::new();
@@ -483,10 +762,8 @@ impl App {
         };
         for p in env.manifest.package.previews.iter().take(all) {
             let key = (env.id().to_owned(), p.file.clone());
-            if !self.pictures.contains_key(&key) {
-                let job = Job::Picture(env.clone(), key.1);
-                out.push(Effect::Run(Box::new(job), Kind::Quiet));
-            }
+            let job = Job::Picture(env.clone(), key.1.clone());
+            out.extend(self.load(key, job));
         }
         out
     }
@@ -496,11 +773,11 @@ impl App {
         let changed = matches!(self.page, Page::Details)
             && self.env().is_some_and(|env| Form::of(&env) != self.form);
         if changed {
-            self.notice = Some(Notice {
-                bad: true,
-                title: "Your changes are not saved".into(),
-                lines: vec!["Press Save, or Cancel to drop them.".into()],
-            });
+            self.notice = Some(Notice::new(
+                true,
+                "Your changes are not saved",
+                vec!["Press Save, or Cancel to drop them.".into()],
+            ));
         }
         changed
     }
@@ -539,6 +816,25 @@ impl App {
     /// Changes the state, and returns what else must happen.
     pub fn step(&mut self, message: Message) -> Vec<Effect> {
         match message {
+            Message::Frame(_) => {}
+            Message::Want(want) => return self.want(want),
+            Message::Uploaded(key, handle, kept) => {
+                let picture = Picture::Ready(handle, Instant::now(), kept);
+                self.pictures.insert(key, picture);
+            }
+            Message::MoreCards => self.cards += CARDS,
+            Message::Scrolled(to) => {
+                if matches!(self.page, Page::Pantry) {
+                    self.pantry_at = to;
+                }
+            }
+            Message::Tab(tab) => self.tab = tab,
+            Message::Zoom(on) => self.zoom = on,
+            Message::Retry => {
+                self.stalled = false;
+                self.notice = None;
+                return vec![Effect::Run(Box::new(Job::Load), Kind::Quiet)];
+            }
             Message::Choose(id) => {
                 if self.busy.is_some() || self.unsaved() {
                     return Vec::new();
@@ -554,6 +850,7 @@ impl App {
                     self.back();
                 }
             }
+            Message::Escape if self.zoom => self.zoom = false,
             Message::Escape => {
                 if self.busy.is_none() && !self.unsaved() {
                     self.back();
@@ -590,15 +887,15 @@ impl App {
             }
             Message::Words(words) => {
                 self.query.words = words;
-                return self.covers();
+                self.cards = CARDS;
             }
             Message::OnlyCompositor(id) => {
                 self.query.compositor = id;
-                return self.covers();
+                self.cards = CARDS;
             }
             Message::OnlyScheme(scheme) => {
                 self.query.scheme = scheme;
-                return self.covers();
+                self.cards = CARDS;
             }
             Message::Password(text) => self.password = text,
             Message::LookAgain => {
@@ -606,7 +903,11 @@ impl App {
                 return self.ask("Looking in the pantry", Job::Shelf { fetch });
             }
             Message::Look(from) => {
+                if self.busy.is_some() {
+                    return Vec::new();
+                }
                 self.from_pantry = true;
+                self.looking = Some(from.clone());
                 let job = Job::Fetch {
                     from,
                     compositor: None,
@@ -649,6 +950,7 @@ impl App {
             Message::Open(path) => {
                 return vec![Effect::Run(Box::new(Job::Open(path)), Kind::Quiet)];
             }
+            Message::Browse(_) if self.busy.is_some() => {}
             Message::Browse(what) => return vec![Effect::Browse(what)],
             Message::Browsed(path) => {
                 if let (Page::Details, Some(path), Some(env)) = (&self.page, &path, self.env()) {
@@ -670,10 +972,13 @@ impl App {
             Message::Done(result, kind) => {
                 if kind == Kind::Asked {
                     self.busy = None;
+                    self.busy_since = None;
+                    self.looking = None;
                 }
                 return match *result {
                     Ok(done) => self.done(done),
                     Err(e) => {
+                        self.stalled |= kind == Kind::Quiet;
                         self.failed(&e);
                         Vec::new()
                     }
@@ -693,6 +998,7 @@ impl App {
         match (to, self.env()) {
             (Go::Pantry, _) => {
                 self.page = Page::Pantry;
+                self.cards = CARDS;
                 // What is known already is shown while the newest is fetched.
                 let mut out = Vec::new();
                 if self.shelf.is_none() {
@@ -861,21 +1167,18 @@ impl App {
         let mut lines = text.lines().map(str::to_owned);
         let first = lines.next().unwrap_or_default();
         let mut letters = first.chars();
-        let title = letters
+        let title: String = letters
             .next()
             .map(|c| c.to_uppercase().chain(letters).collect())
             .unwrap_or_default();
-        self.notice = Some(Notice {
-            bad: true,
-            title,
-            lines: lines.collect(),
-        });
+        self.notice = Some(Notice::new(true, title, lines.collect()));
     }
 
     fn done(&mut self, done: Done) -> Vec<Effect> {
         let reload = || vec![Effect::Run(Box::new(Job::Load), Kind::Quiet)];
         match done {
             Done::Loaded(items, status) => {
+                self.stalled = false;
                 self.items = items;
                 let current = match &status.current {
                     Desktop::Environment(id) | Desktop::Session(id) => Some(id.clone()),
@@ -896,25 +1199,26 @@ impl App {
             Done::Looked => reload(),
             Done::Shelf(shelf) => {
                 if !shelf.problems.is_empty() {
-                    self.notice = Some(Notice {
-                        bad: true,
-                        title: "This list may be out of date".into(),
-                        lines: shelf.problems.clone(),
-                    });
+                    self.notice = Some(Notice::new(
+                        true,
+                        "This list may be out of date",
+                        shelf.problems.clone(),
+                    ));
                 }
                 self.field.clear();
                 self.shelf = Some(shelf);
-                let mut out = self.covers();
                 // There may be news about what the user has.
-                out.extend(reload());
-                out
+                reload()
             }
-            Done::Covers(all) => {
-                self.pictures.extend(all);
+            Done::Motion(on) => {
+                self.still = !on;
                 Vec::new()
             }
             Done::Picture(id, file, handle) => {
-                self.pictures.insert((id, file), handle);
+                if let Some(handle) = handle {
+                    return vec![Effect::Upload((id, file), handle)];
+                }
+                self.pictures.insert((id, file), Picture::Broken);
                 Vec::new()
             }
             Done::Programs(id, programs) => {
@@ -962,7 +1266,15 @@ impl App {
                 }
                 reload()
             }
-            Done::Isolated | Done::Pictured => reload(),
+            Done::Isolated => reload(),
+            Done::Pictured => {
+                // The first picture is also the small one.
+                if let Some(env) = self.env() {
+                    self.pictures.remove(&(env.id().to_owned(), THUMB.into()));
+                    self.round += 1;
+                }
+                reload()
+            }
             Done::Prepared(update) if update.same => {
                 self.home();
                 self.tell("There is nothing newer", Vec::new());
@@ -975,13 +1287,13 @@ impl App {
             }
             Done::Updated => {
                 self.home();
-                self.pictures.clear();
+                self.forget_pictures();
                 self.tell("Updated", vec!["Restart the programs that are running to see it. You can go back under Update.".into()]);
                 reload()
             }
             Done::WentBack => {
                 self.home();
-                self.pictures.clear();
+                self.forget_pictures();
                 self.tell(
                     "Went back to the other version",
                     vec!["Do the same again to return to the one you came from.".into()],
@@ -995,7 +1307,7 @@ impl App {
             }
             Done::Removed => {
                 self.home();
-                self.pictures.clear();
+                self.forget_pictures();
                 self.chosen = None;
                 self.tell("Removed", Vec::new());
                 reload()

@@ -1,43 +1,66 @@
-//! Colours and shapes. The window itself stays quiet, so that the environments give the colour.
+//! Colours and shapes. The window itself stays quiet and takes its accent from the environment
+//! that is looked at, so that the environments give the colour.
 
 use iced::{
-    Border, Color, Theme, border, color,
+    Border, Color, Degrees, Gradient, Shadow, Theme, Vector, border, color,
+    gradient::Linear,
     theme::Palette,
-    widget::{button, container, text},
+    widget::{button, container, scrollable, text, text_input, toggler},
 };
 
 pub const GAP: f32 = 12.0;
-const ROUND: f32 = 6.0;
+pub const ROUND: f32 = 10.0;
+/// Of cards, panels and dialogs.
+pub const LARGE: f32 = 16.0;
 
-pub fn theme(dark: bool) -> Theme {
-    if dark {
-        Theme::custom(
-            "Donburi dark",
-            Palette {
-                background: color!(0x171b22),
-                text: color!(0xe4e8ef),
-                primary: color!(0x9db8ec),
-                success: color!(0x9cc58f),
-                warning: color!(0xe0b868),
-                danger: color!(0xf09a90),
-            },
-        )
+/// Donburi's own accent.
+pub const BLUE: Color = color!(0x4a6db5);
+
+pub fn theme(dark: bool, accent: Color) -> Theme {
+    let (name, background, text) = if dark {
+        ("Donburi dark", color!(0x12151b), color!(0xe8ebf1))
     } else {
-        Theme::custom(
-            "Donburi light",
-            Palette {
-                background: color!(0xf3f5f8),
-                text: color!(0x1c2431),
-                primary: color!(0x2f4d8c),
-                success: color!(0x3d6b35),
-                warning: color!(0x7d5700),
-                danger: color!(0xa8322a),
-            },
-        )
-    }
+        ("Donburi light", color!(0xf5f6f9), color!(0x1a212d))
+    };
+    // Barely there, but the whole window follows.
+    let background = mix(background, accent, 0.035);
+    let (success, warning, danger) = if dark {
+        (color!(0x9cc58f), color!(0xe0b868), color!(0xf09a90))
+    } else {
+        (color!(0x3d6b35), color!(0x7d5700), color!(0xa8322a))
+    };
+    Theme::custom(
+        name,
+        Palette {
+            background,
+            text,
+            primary: readable(accent, background),
+            success,
+            warning,
+            danger,
+        },
+    )
 }
 
-fn mix(a: Color, b: Color, amount: f32) -> Color {
+/// The colour itself, or the nearest one that can be read on this background. Accents come from
+/// packages, which only have to look good in their own desktop.
+fn readable(colour: Color, background: Color) -> Color {
+    let dark = background.relative_luminance() < 0.3;
+    let mut out = Color { a: 1.0, ..colour };
+    for _ in 0..40 {
+        if out.relative_contrast(background) >= 4.5 {
+            break;
+        }
+        out = if dark {
+            mix(out, Color::WHITE, 0.08)
+        } else {
+            mix(out, Color::BLACK, 0.06)
+        };
+    }
+    out
+}
+
+pub fn mix(a: Color, b: Color, amount: f32) -> Color {
     Color {
         r: a.r + (b.r - a.r) * amount,
         g: a.g + (b.g - a.g) * amount,
@@ -46,47 +69,149 @@ fn mix(a: Color, b: Color, amount: f32) -> Color {
     }
 }
 
+fn is_dark(theme: &Theme) -> bool {
+    theme.palette().background.relative_luminance() < 0.3
+}
+
 /// The background with some of the text colour in it.
-fn tone(theme: &Theme, amount: f32) -> Color {
+pub fn tone(theme: &Theme, amount: f32) -> Color {
     let p = theme.palette();
     mix(p.background, p.text, amount)
 }
 
 /// Something raised above the background: white in the light theme.
 fn surface(theme: &Theme) -> Color {
-    if theme.palette().background.r > 0.5 {
-        Color::WHITE
+    if is_dark(theme) {
+        tone(theme, 0.055)
     } else {
-        tone(theme, 0.05)
+        Color::WHITE
     }
 }
 
-pub fn quiet(theme: &Theme) -> text::Style {
-    text::Style {
-        color: Some(tone(theme, 0.68)),
+/// The accent, where it only colours an area.
+fn tint(theme: &Theme, amount: f32) -> Color {
+    let p = theme.palette();
+    mix(p.background, p.primary, amount)
+}
+
+fn shade(theme: &Theme, size: f32) -> Shadow {
+    let strength = if is_dark(theme) { 0.45 } else { 0.13 };
+    Shadow {
+        color: Color::BLACK.scale_alpha(strength),
+        offset: Vector::new(0.0, size * 0.3),
+        blur_radius: size,
     }
 }
 
-pub fn bad(theme: &Theme) -> text::Style {
-    text::Style {
-        color: Some(theme.palette().danger),
+// Colours of words and icons.
+
+pub fn quiet_ink(theme: &Theme) -> Color {
+    tone(theme, 0.68)
+}
+
+pub fn accent_ink(theme: &Theme) -> Color {
+    theme.palette().primary
+}
+
+pub fn bad_ink(theme: &Theme) -> Color {
+    theme.palette().danger
+}
+
+pub fn good_ink(theme: &Theme) -> Color {
+    theme.palette().success
+}
+
+pub fn words(ink: fn(&Theme) -> Color) -> impl Fn(&Theme) -> text::Style {
+    move |theme| text::Style {
+        color: Some(ink(theme)),
     }
 }
 
-pub fn good(theme: &Theme) -> text::Style {
-    text::Style {
-        color: Some(theme.palette().success),
-    }
-}
+// Areas.
 
 pub fn sidebar(theme: &Theme) -> container::Style {
-    container::Style::default().background(tone(theme, 0.05))
+    container::Style::default().background(tone(theme, 0.04))
 }
 
 pub fn panel(theme: &Theme) -> container::Style {
     container::Style::default()
         .background(surface(theme))
-        .border(border::rounded(ROUND).width(1).color(tone(theme, 0.12)))
+        .border(border::rounded(LARGE).width(1).color(tone(theme, 0.09)))
+}
+
+pub fn dialog(theme: &Theme) -> container::Style {
+    panel(theme).shadow(shade(theme, 48.0))
+}
+
+/// What is behind a dialog, or behind a picture that fills the window.
+pub fn veil(shown: f32, strength: f32) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style::default().background(Color::BLACK.scale_alpha(shown * strength))
+}
+
+/// Covers a page that is still appearing.
+pub fn curtain(shown: f32) -> impl Fn(&Theme) -> container::Style {
+    move |theme| {
+        let colour = theme.palette().background.scale_alpha(1.0 - shown);
+        container::Style::default().background(colour)
+    }
+}
+
+/// Lets a picture run out into the page, so that words can stand on its lower part.
+pub fn horizon(theme: &Theme) -> container::Style {
+    let colour = theme.palette().background;
+    let to = |alpha| colour.scale_alpha(alpha);
+    let fade = Linear::new(Degrees(180.0))
+        .add_stop(0.0, to(0.0))
+        .add_stop(0.4, to(0.05))
+        .add_stop(0.68, to(0.94))
+        .add_stop(0.8, to(0.985))
+        .add_stop(1.0, to(1.0));
+    container::Style::default().background(Gradient::Linear(fade))
+}
+
+/// Something is on its way here. A light runs over it.
+pub fn shimmer(
+    clock: f32,
+    strength: f32,
+    round: border::Radius,
+) -> impl Fn(&Theme) -> container::Style {
+    move |theme| {
+        let text = theme.palette().text;
+        let at = (clock * 0.7).fract();
+        let low = text.scale_alpha(0.07 * strength);
+        let high = text.scale_alpha(0.16 * strength);
+        // It enters and leaves outside the ends, where a gradient cannot have a stop.
+        let mut light = Linear::new(Degrees(90.0));
+        #[allow(clippy::cast_precision_loss)]
+        for stop in (0..8).map(|n| n as f32 / 7.0) {
+            let near = 1.0 - ((stop - (at * 1.6 - 0.3)).abs() / 0.3).min(1.0);
+            let alpha = low.a + (high.a - low.a) * near;
+            light = light.add_stop(stop, Color { a: alpha, ..text });
+        }
+        container::Style {
+            background: Some(Gradient::Linear(light).into()),
+            border: Border {
+                radius: round,
+                ..Border::default()
+            },
+            ..container::Style::default()
+        }
+    }
+}
+
+/// A short piece of the accent that runs along a line.
+pub fn sweep(clock: f32) -> impl Fn(&Theme) -> container::Style {
+    move |theme| {
+        let accent = theme.palette().primary;
+        let at = (clock * 0.9).fract() * 1.6 - 0.3;
+        let mut line = Linear::new(Degrees(90.0));
+        #[allow(clippy::cast_precision_loss)]
+        for stop in (0..8).map(|n| n as f32 / 7.0) {
+            let near = 1.0 - ((stop - at).abs() / 0.3).min(1.0);
+            line = line.add_stop(stop, accent.scale_alpha(0.15 + 0.85 * near));
+        }
+        container::Style::default().background(Gradient::Linear(line))
+    }
 }
 
 pub fn notice(bad: bool) -> impl Fn(&Theme) -> container::Style {
@@ -95,74 +220,275 @@ pub fn notice(bad: bool) -> impl Fn(&Theme) -> container::Style {
         let colour = if bad { p.danger } else { p.success };
         container::Style::default()
             .background(mix(p.background, colour, 0.12))
-            .border(border::rounded(ROUND))
+            .border(
+                border::rounded(LARGE)
+                    .width(1)
+                    .color(mix(p.background, colour, 0.3)),
+            )
     }
 }
 
-fn filled(background: Color, text: Color, theme: &Theme, status: button::Status) -> button::Style {
-    let background = match status {
-        button::Status::Active => background,
-        button::Status::Hovered => mix(background, text, 0.12),
-        button::Status::Pressed => mix(background, text, 0.2),
-        button::Status::Disabled => tone(theme, 0.1),
-    };
-    button::Style {
-        background: Some(background.into()),
-        text_color: if status == button::Status::Disabled {
-            tone(theme, 0.5)
+/// A message above the page.
+pub fn toast(bad: bool) -> impl Fn(&Theme) -> container::Style {
+    move |theme| notice(bad)(theme).shadow(shade(theme, 28.0))
+}
+
+/// A small label.
+pub fn chip(ink: fn(&Theme) -> Color) -> impl Fn(&Theme) -> container::Style {
+    move |theme| {
+        let colour = mix(theme.palette().background, ink(theme), 0.16);
+        container::Style::default()
+            .background(colour)
+            .border(border::rounded(99))
+    }
+}
+
+pub fn plate(theme: &Theme) -> container::Style {
+    container::Style::default()
+        .background(tint(theme, 0.16))
+        .border(border::rounded(ROUND))
+}
+
+pub fn swatch(colour: Color) -> impl Fn(&Theme) -> container::Style {
+    move |theme| {
+        container::Style::default().background(colour).border(
+            border::rounded(99)
+                .width(2)
+                .color(theme.palette().background),
+        )
+    }
+}
+
+pub fn filled(ink: fn(&Theme) -> Color) -> impl Fn(&Theme) -> container::Style {
+    move |theme| {
+        container::Style::default()
+            .background(ink(theme))
+            .border(border::rounded(99))
+    }
+}
+
+// What can be pressed.
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Look {
+    /// The one thing most people come for.
+    Main,
+    Danger,
+    Plain,
+    /// Only words, until the mouse is on it.
+    Bare,
+    /// One of several, and whether it is the chosen one.
+    Pill(bool),
+    /// A row of the sidebar, and whether it is where the user is.
+    Row(bool),
+    Tab(bool),
+}
+
+impl Look {
+    /// The colour of its words and icon.
+    pub fn ink(self, theme: &Theme, works: bool) -> Color {
+        let p = theme.palette();
+        match self {
+            _ if !works => tone(theme, 0.42),
+            Look::Main | Look::Pill(true) => on(p.primary),
+            Look::Danger => on(p.danger),
+            Look::Tab(true) => p.primary,
+            Look::Bare | Look::Tab(false) => tone(theme, 0.75),
+            Look::Plain | Look::Pill(false) | Look::Row(_) => p.text,
+        }
+    }
+
+    pub fn style(self, theme: &Theme, status: button::Status) -> button::Style {
+        let p = theme.palette();
+        let works = status != button::Status::Disabled;
+        let (hovered, pressed) = (
+            status == button::Status::Hovered,
+            status == button::Status::Pressed,
+        );
+        let over = if pressed {
+            0.16
+        } else if hovered {
+            0.09
         } else {
-            text
+            0.0
+        };
+        let round = match self {
+            Look::Pill(_) => 99.0,
+            _ => ROUND,
+        };
+        let mut out = button::Style {
+            background: None,
+            text_color: self.ink(theme, works),
+            border: border::rounded(round),
+            ..button::Style::default()
+        };
+        let solid = match self {
+            Look::Main | Look::Pill(true) => Some(p.primary),
+            Look::Danger => Some(p.danger),
+            _ => None,
+        };
+        if let Some(colour) = solid {
+            out.background = Some(if works {
+                mix(colour, on(colour), over).into()
+            } else {
+                tone(theme, 0.08).into()
+            });
+            if hovered && self != Look::Pill(true) {
+                // It glows in its own colour.
+                out.shadow = Shadow {
+                    color: colour.scale_alpha(0.45),
+                    offset: Vector::new(0.0, 3.0),
+                    blur_radius: 14.0,
+                };
+            }
+            return out;
+        }
+        match self {
+            Look::Plain | Look::Pill(_) => {
+                out.background = Some(mix(surface(theme), p.text, over * 0.6).into());
+                out.border = out.border.width(1).color(if hovered {
+                    mix(tone(theme, 0.2), p.primary, 0.6)
+                } else {
+                    tone(theme, 0.14)
+                });
+            }
+            Look::Row(true) => out.background = Some(tint(theme, 0.17).into()),
+            _ if over > 0.0 => out.background = Some(tone(theme, over).into()),
+            _ => {}
+        }
+        out
+    }
+}
+
+/// A card that is one large button. It rises a little under the mouse.
+pub fn card(theme: &Theme, status: button::Status) -> button::Style {
+    let p = theme.palette();
+    let up = matches!(status, button::Status::Hovered | button::Status::Pressed);
+    button::Style {
+        background: Some(surface(theme).into()),
+        text_color: p.text,
+        border: border::rounded(LARGE).width(1).color(if up {
+            p.primary
+        } else {
+            tone(theme, 0.09)
+        }),
+        shadow: if up {
+            Shadow {
+                color: p.primary.scale_alpha(0.28),
+                offset: Vector::new(0.0, 8.0),
+                blur_radius: 26.0,
+            }
+        } else {
+            shade(theme, 6.0)
         },
-        border: border::rounded(ROUND),
         ..button::Style::default()
     }
 }
 
-pub fn main_button(theme: &Theme, status: button::Status) -> button::Style {
-    let p = theme.palette();
-    filled(p.primary, on(p.primary), theme, status)
-}
-
-pub fn danger_button(theme: &Theme, status: button::Status) -> button::Style {
-    let p = theme.palette();
-    filled(p.danger, on(p.danger), theme, status)
-}
-
-pub fn plain_button(theme: &Theme, status: button::Status) -> button::Style {
-    let style = filled(surface(theme), theme.palette().text, theme, status);
+/// A button on top of a picture.
+pub fn glass(_: &Theme, status: button::Status) -> button::Style {
+    let strength = if status == button::Status::Active {
+        0.5
+    } else {
+        0.7
+    };
     button::Style {
-        border: Border {
-            width: 1.0,
-            color: tone(theme, 0.2),
-            ..style.border
-        },
-        ..style
+        background: Some(Color::BLACK.scale_alpha(strength).into()),
+        text_color: Color::WHITE,
+        border: border::rounded(99),
+        ..button::Style::default()
     }
 }
 
-/// A row in the list of environments.
-pub fn entry(chosen: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
-    move |theme, status| {
-        let background = match status {
-            _ if chosen && theme.palette().background.r > 0.5 => Some(Color::WHITE),
-            _ if chosen => Some(tone(theme, 0.16)),
-            button::Status::Hovered | button::Status::Pressed => Some(tone(theme, 0.1)),
-            _ => None,
-        };
-        button::Style {
-            background: background.map(Into::into),
-            text_color: theme.palette().text,
-            border: border::rounded(ROUND),
-            ..button::Style::default()
-        }
+/// A button that is only the picture inside it.
+pub fn bare(theme: &Theme, _: button::Status) -> button::Style {
+    button::Style {
+        text_color: theme.palette().text,
+        ..button::Style::default()
     }
+}
+
+pub fn field(theme: &Theme, status: text_input::Status) -> text_input::Style {
+    let p = theme.palette();
+    let edge = match status {
+        text_input::Status::Focused { .. } => p.primary,
+        text_input::Status::Hovered => tone(theme, 0.35),
+        _ => tone(theme, 0.16),
+    };
+    let width = if matches!(status, text_input::Status::Focused { .. }) {
+        2.0
+    } else {
+        1.0
+    };
+    text_input::Style {
+        background: surface(theme).into(),
+        border: border::rounded(ROUND).width(width).color(edge),
+        placeholder: tone(theme, 0.5),
+        ..text_input::default(theme, status)
+    }
+}
+
+pub fn toggle(theme: &Theme, status: toggler::Status) -> toggler::Style {
+    let p = theme.palette();
+    let (on_now, works) = match status {
+        toggler::Status::Active { is_toggled } | toggler::Status::Hovered { is_toggled } => {
+            (is_toggled, true)
+        }
+        toggler::Status::Disabled { is_toggled } => (is_toggled, false),
+    };
+    let ground = match (on_now, works) {
+        (true, true) => p.primary,
+        (true, false) => tint(theme, 0.6),
+        (false, _) => tone(theme, 0.22),
+    };
+    toggler::Style {
+        background: ground.into(),
+        foreground: if on_now { on(ground) } else { surface(theme) }.into(),
+        ..toggler::default(theme, status)
+    }
+}
+
+/// Only a thin line, that is clearer under the mouse.
+pub fn scroll(theme: &Theme, status: scrollable::Status) -> scrollable::Style {
+    let used = !matches!(status, scrollable::Status::Active { .. });
+    let mut out = scrollable::default(theme, status);
+    out.vertical_rail.background = None;
+    out.vertical_rail.scroller = scrollable::Scroller {
+        background: tone(theme, if used { 0.45 } else { 0.22 }).into(),
+        border: border::rounded(99),
+    };
+    out
 }
 
 /// Black or white, whichever is easier to read on a colour.
 fn on(background: Color) -> Color {
-    if background.relative_luminance() > 0.3 {
-        color!(0x11151c)
+    let black = color!(0x11151c);
+    if black.relative_contrast(background) > Color::WHITE.relative_contrast(background) {
+        black
     } else {
         Color::WHITE
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn any_accent_can_be_read() {
+        for dark in [true, false] {
+            for accent in [0x000000, 0xffffff, 0xffff00, 0xf7a8c4, 0x101030, 0x8fb996] {
+                let [_, r, g, b] = u32::to_be_bytes(accent);
+                let p = theme(dark, Color::from_rgb8(r, g, b)).palette();
+                assert!(
+                    p.primary.relative_contrast(p.background) >= 4.5,
+                    "{accent:x}"
+                );
+                assert!(
+                    on(p.primary).relative_contrast(p.primary) >= 4.0,
+                    "{accent:x}"
+                );
+            }
+        }
     }
 }

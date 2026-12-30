@@ -11,8 +11,8 @@ use iced::Size;
 use iced_test::Simulator;
 
 use crate::{
-    app::{App, Browse, Effect, Field, Go, Message, Page},
-    jobs::Job,
+    app::{App, Browse, Effect, Field, Go, Message, Page, Picture, Tab},
+    jobs::{Done, Job, Shelf},
 };
 
 struct Gui {
@@ -60,6 +60,7 @@ impl Gui {
                     self.send(Message::Done(Box::new(result), kind));
                 }
                 Effect::Browse(what) => self.browsed.push(what),
+                Effect::Upload(key, handle) => self.send(Message::Uploaded(key, handle, None)),
                 Effect::Copy(text) => self.copied.push(text),
             }
         }
@@ -92,6 +93,28 @@ impl Gui {
         for message in messages {
             self.send(message);
         }
+    }
+
+    /// Draws the window, which asks for the pictures that are in view.
+    fn look(&mut self, height: f32) {
+        let mut window = Simulator::with_size(
+            iced::Settings::default(),
+            Size::new(1160.0, height),
+            self.app.view(),
+        );
+        let now = iced::Event::Window(iced::window::Event::RedrawRequested(
+            std::time::Instant::now(),
+        ));
+        let _ = window.simulate([now]);
+        let messages: Vec<_> = window.into_messages().collect();
+        for message in messages {
+            self.send(message);
+        }
+    }
+
+    fn ready(&self) -> usize {
+        let all = self.app.pictures.values();
+        all.filter(|p| matches!(p, Picture::Ready(..))).count()
     }
 
     fn write(&self, path: &str, text: &str) {
@@ -196,6 +219,7 @@ fn programs_can_be_kept_off_the_normal_desktop() {
     gui.click("Look inside");
     gui.click("Add it");
     let link = gui.home.join(".config/systemd/user/mako.service");
+    gui.click("Programs");
     assert!(gui.sees("Your normal desktop") && link.symlink_metadata().is_err());
     gui.click("Keep them off my normal desktop");
     assert_eq!(fs::read_link(&link).unwrap(), Path::new("/dev/null"));
@@ -218,7 +242,7 @@ fn details_and_pictures_are_edited() {
     gui.send(Message::Browsed(Some(shot)));
     assert_eq!(gui.app.form.name, "Loud Forest");
     assert_eq!(gui.app.form.alts.len(), 1);
-    assert!(gui.app.pictures.values().all(Option::is_some));
+    assert!(gui.ready() == 1);
     assert!(!gui.sees("Needed before it can be listed publicly"));
     gui.send(Message::Edit(Field::Picture(0), "Trees".into()));
     // Leaving by accident does not lose anything.
@@ -402,8 +426,16 @@ fn pictures_are_shown_and_broken_ones_are_not() {
         gui.click("Look inside");
         gui.click("Add it");
         assert_eq!(gui.app.chosen.as_ref(), Some(&id));
-        assert_eq!(gui.sees("A green desktop"), good);
-        assert_eq!(gui.app.pictures.values().last().unwrap().is_some(), good);
+        assert_eq!(gui.ready(), n + 1, "only the good one");
+        gui.look(800.0);
+        assert_eq!(gui.ready(), 2, "and its small one in the list");
+        assert_eq!(gui.sees("See the picture"), good);
+        if good {
+            gui.click("See the picture");
+            assert!(gui.sees("A green desktop"));
+            gui.send(Message::Escape);
+            assert!(!gui.sees("A green desktop"));
+        }
     }
 }
 
@@ -464,7 +496,8 @@ fn a_rice_is_found_in_the_pantry_and_imported() {
     gui.send(Message::Field(address));
     gui.click("Look in it");
     assert!(gui.sees("Moss") && gui.sees("Dune"));
-    assert!(gui.app.pictures.values().all(Option::is_some));
+    gui.look(800.0);
+    assert_eq!(gui.ready(), 2);
     gui.click("niri");
     assert!(gui.sees("Dune") && !gui.sees("Moss"));
     // Its commit does not exist. The page stays, with the reason.
@@ -558,4 +591,100 @@ fn a_password_is_asked_for_only_where_the_desktop_cannot() {
     gui.send(Message::Password("right".into()));
     gui.click("Cancel");
     assert!(gui.app.password.is_empty() && matches!(gui.app.page, Page::Home));
+}
+
+#[test]
+fn jobs_leave_the_window_alone() {
+    let gui = Gui::with_example();
+    let begun = std::time::Instant::now();
+    let answer = Job::Photograph(gui.app.items[0].env.clone()).start(gui.app.paths.clone());
+    assert!(
+        begun.elapsed().as_secs() < 2,
+        "that one waits for 5 seconds"
+    );
+    drop(answer);
+    // Pictures are read elsewhere, and one that is broken does not stop the next.
+    for _ in 0..8 {
+        let job = Job::Picture(gui.app.items[0].env.clone(), "none.png".into());
+        let done = iced::futures::executor::block_on(job.start(gui.app.paths.clone()));
+        assert!(matches!(done, Ok(Ok(Done::Picture(_, _, None)))));
+    }
+}
+
+/// A pantry with many rices, each with a picture.
+fn full_pantry(gui: &Gui, count: usize) -> Shelf {
+    let card = |n: usize| {
+        let rice = format!(
+            "{{\"id\": \"sam/r{n:03}\", \"name\": \"R{n:03}\", \"version\": \"1.0.0\", \"summary\": \"Words.\", \"authors\": [\"sam\"], \"license\": \"MIT\", \"compositor\": \"sway\", \"repository\": \"file:///x\", \"commit\": \"{}\", \"picture\": \"p.jpg\"}}",
+            "0".repeat(40)
+        );
+        rice
+    };
+    let all: Vec<_> = (0..count).map(card).collect();
+    let list = format!("{{\"format\": 1, \"rices\": [{}]}}", all.join(","));
+    gui.write("many/catalog.json", &list);
+    let git = |args: &[&str]| {
+        let mut git = std::process::Command::new("git");
+        git.args(["-c", "user.name=t", "-c", "user.email=t@example.com"]);
+        git.args(["-c", "commit.gpgsign=false"]).args(args);
+        let dir = gui.home.join("many");
+        assert!(git.current_dir(dir).status().unwrap().success());
+    };
+    git(&["init", "-q", "-b", "published"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "-m", "x"]);
+    let address = gui.home.join("many").display().to_string();
+    match Job::AddPantry(address).run(&gui.app.paths) {
+        Ok(Done::Shelf(shelf)) => std::sync::Arc::into_inner(shelf).unwrap(),
+        Ok(_) => unreachable!(),
+        Err(e) => panic!("{e}"),
+    }
+}
+
+#[test]
+fn pictures_are_only_read_when_they_come_into_view() {
+    let mut gui = Gui::new();
+    let shelf = full_pantry(&gui, 100);
+    gui.app.page = Page::Pantry;
+    gui.app.shelf = Some(shelf.into());
+    assert!(gui.app.pictures.is_empty());
+    gui.look(800.0);
+    let first = gui.app.pictures.len();
+    assert!((3..=15).contains(&first), "{first}");
+    gui.look(800.0);
+    assert_eq!(gui.app.pictures.len(), first, "none is read twice");
+    // More cards come when the end is near, and not before.
+    assert!(gui.sees("100 rices") && gui.sees("R023") && !gui.sees("R024"));
+    gui.look(20_000.0);
+    assert!(gui.sees("R024"));
+    gui.send(Message::Words("r09".into()));
+    assert!(gui.sees("10 rices") && gui.sees("R099"));
+}
+
+#[test]
+fn waiting_is_shown_and_failing_is_not_waiting() {
+    let mut gui = Gui::with_example();
+    gui.send(Message::Tab(Tab::Programs));
+    gui.app.programs = None;
+    assert!(gui.sees("Looking at what is installed…"));
+    let failed = Box::new(Err(donburi_core::store::Error::new("no")));
+    gui.send(Message::Done(failed, crate::app::Kind::Quiet));
+    assert!(gui.sees("The programs could not be checked."));
+
+    // The first look at the environments can fail too, and is tried again.
+    gui.app.status = None;
+    gui.app.items.clear();
+    gui.click("Try again");
+    assert!(gui.sees("Quiet Forest"));
+
+    // A pantry that was never fetched is not an empty one.
+    let mut shelf = full_pantry(&gui, 1);
+    shelf.cards.clear();
+    gui.app.shelf = Some(shelf.into());
+    gui.app.page = Page::Pantry;
+    assert!(gui.sees("Nothing is listed yet."));
+    gui.app.busy = Some("Getting the files");
+    assert!(!gui.sees("Nothing is listed yet."));
+    gui.app.page = Page::Import;
+    assert!(!gui.sees("Look inside") && gui.sees("Getting the files…"));
 }

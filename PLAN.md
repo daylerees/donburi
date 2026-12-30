@@ -53,6 +53,7 @@ library sits under a CLI and an iced GUI.
 5. **GUI** in iced
    - [x] List, details, parts on and off, programs needed, import, copy, export, login entry, use
    - [x] Taking screenshots for a package, editing its name, summary and licence
+   - [x] Pictures that load as they come into view, and the window in the environment's own colours
    - [ ] Changing a package's id, and crediting the one it was made from
    - [ ] Full keyboard use and screen readers, which iced does not offer yet
    - [x] Desktop entry and icon

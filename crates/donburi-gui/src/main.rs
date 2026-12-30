@@ -2,6 +2,7 @@
 
 mod app;
 mod art;
+mod icon;
 mod jobs;
 mod style;
 #[cfg(test)]
@@ -28,7 +29,7 @@ fn main() -> iced::Result {
     .theme(app::App::theme)
     .subscription(app::App::subscription)
     .window(window::Settings {
-        size: Size::new(1040.0, 720.0),
+        size: Size::new(1160.0, 800.0),
         min_size: Some(Size::new(720.0, 480.0)),
         platform_specific: window::settings::PlatformSpecific {
             application_id: "donburi".into(),

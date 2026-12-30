@@ -5,7 +5,9 @@ use std::collections::BTreeMap;
 
 use donburi_core::{common::Role, pantry::Listing};
 use iced::{
-    Color, Point, Rectangle, Renderer, Size, Theme, border, mouse,
+    Color, Point, Rectangle, Renderer, Size, Theme,
+    border::Radius,
+    mouse,
     widget::canvas::{Frame, Geometry, Path, Program},
 };
 
@@ -19,6 +21,7 @@ pub struct Desk {
     bar: bool,
     dock: bool,
     notice: bool,
+    round: Option<Radius>,
 }
 
 impl Desk {
@@ -33,7 +36,7 @@ impl Desk {
         Desk::of(&rice.palette, roles)
     }
 
-    fn of(palette: &BTreeMap<String, String>, roles: &[Role]) -> Self {
+    pub fn of(palette: &BTreeMap<String, String>, roles: &[Role]) -> Self {
         let has = |role| roles.contains(&role);
         let get = |name, or| colour(palette, name).unwrap_or(or);
         // Greys, so that a package without colours is not shown as if it had some.
@@ -47,11 +50,19 @@ impl Desk {
             bar: has(Role::Bar),
             dock: has(Role::Dock),
             notice: has(Role::Notifications),
+            round: None,
         }
+    }
+
+    /// With these corners, where it fills something else.
+    pub fn round(mut self, round: impl Into<Radius>) -> Self {
+        self.round = Some(round.into());
+        self
     }
 }
 
-fn colour(palette: &BTreeMap<String, String>, name: &str) -> Option<Color> {
+/// A colour of a palette, if it has it.
+pub fn colour(palette: &BTreeMap<String, String>, name: &str) -> Option<Color> {
     palette.get(name)?.parse().ok()
 }
 
@@ -70,12 +81,9 @@ impl<Message> Program<Message> for Desk {
         let Size { width, height } = bounds.size();
         // Everything is in parts of the height, so it looks the same small and large.
         let u = height / 100.0;
-        let mut block = |x: f32, y: f32, w: f32, h: f32, round: f32, colour: Color| {
-            let path = Path::rounded_rectangle(
-                Point::new(x, y),
-                Size::new(w.max(1.0), h.max(1.0)),
-                border::radius(round),
-            );
+        let mut block = |x: f32, y: f32, w: f32, h: f32, round: Radius, colour: Color| {
+            let path =
+                Path::rounded_rectangle(Point::new(x, y), Size::new(w.max(1.0), h.max(1.0)), round);
             frame.fill(&path, colour);
         };
         block(
@@ -83,7 +91,8 @@ impl<Message> Program<Message> for Desk {
             0.0,
             width,
             height,
-            (4.0 * u).clamp(3.0, 6.0),
+            self.round
+                .unwrap_or_else(|| ((4.0 * u).clamp(3.0, 6.0)).into()),
             self.background,
         );
         let mut top = 7.0 * u;
@@ -93,17 +102,24 @@ impl<Message> Program<Message> for Desk {
                 4.0 * u,
                 width - 8.0 * u,
                 8.0 * u,
-                2.0 * u,
+                (2.0 * u).into(),
                 self.surface,
             );
-            block(7.0 * u, 6.5 * u, 9.0 * u, 3.0 * u, 1.5 * u, self.accent);
+            block(
+                7.0 * u,
+                6.5 * u,
+                9.0 * u,
+                3.0 * u,
+                (1.5 * u).into(),
+                self.accent,
+            );
             for n in 0..2 {
                 block(
                     (19.0 + 6.0 * n as f32) * u,
                     6.5 * u,
                     3.0 * u,
                     3.0 * u,
-                    1.5 * u,
+                    (1.5 * u).into(),
                     self.text,
                 );
             }
@@ -112,7 +128,7 @@ impl<Message> Program<Message> for Desk {
                 6.5 * u,
                 17.0 * u,
                 3.0 * u,
-                1.5 * u,
+                (1.5 * u).into(),
                 self.text,
             );
             top = 18.0 * u;
@@ -122,19 +138,19 @@ impl<Message> Program<Message> for Desk {
         let left = (width - 14.0 * u - gap) * 0.58;
         let tall = bottom - top;
         let right = 7.0 * u + left + gap;
-        block(7.0 * u, top, left, tall, 2.5 * u, self.surface);
+        block(7.0 * u, top, left, tall, (2.5 * u).into(), self.surface);
         block(
             right,
             top,
             width - right - 7.0 * u,
             tall,
-            2.5 * u,
+            (2.5 * u).into(),
             self.surface,
         );
         for (n, share) in [0.42, 0.66, 0.3, 0.55].into_iter().enumerate() {
             let y = top + (9.0 + 9.0 * n as f32) * u;
             let colour = if n == 0 { self.accent } else { self.text };
-            block(13.0 * u, y, left * share, 2.5 * u, 1.2 * u, colour);
+            block(13.0 * u, y, left * share, 2.5 * u, (1.2 * u).into(), colour);
         }
         if self.notice {
             let w = 38.0 * u;
@@ -143,7 +159,7 @@ impl<Message> Program<Message> for Desk {
                 top + 4.0 * u,
                 w,
                 15.0 * u,
-                2.0 * u,
+                (2.0 * u).into(),
                 self.background,
             );
             block(
@@ -151,7 +167,7 @@ impl<Message> Program<Message> for Desk {
                 top + 8.0 * u,
                 7.0 * u,
                 7.0 * u,
-                3.5 * u,
+                (3.5 * u).into(),
                 self.accent,
             );
             block(
@@ -159,7 +175,7 @@ impl<Message> Program<Message> for Desk {
                 top + 10.5 * u,
                 20.0 * u,
                 2.5 * u,
-                1.2 * u,
+                (1.2 * u).into(),
                 self.text,
             );
         }
@@ -170,12 +186,12 @@ impl<Message> Program<Message> for Desk {
                 86.0 * u,
                 w,
                 10.0 * u,
-                3.0 * u,
+                (3.0 * u).into(),
                 self.surface,
             );
             for n in 0..5 {
                 let x = (width - w) / 2.0 + (4.0 + 9.0 * n as f32) * u;
-                block(x, 88.0 * u, 6.0 * u, 6.0 * u, 2.0 * u, self.accent);
+                block(x, 88.0 * u, 6.0 * u, 6.0 * u, (2.0 * u).into(), self.accent);
             }
         }
         vec![frame.into_geometry()]
