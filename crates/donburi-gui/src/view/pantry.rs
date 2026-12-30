@@ -137,7 +137,7 @@ impl App {
         let key = cover(&card.found);
         let desk = Desk::listed(r, &card.roles);
         let round = border::top(style::LARGE - 1.0);
-        let picture = self.shot(&key, r.picture.is_some(), desk, PICTURE, round);
+        let picture = self.shot(&key, r.picture.is_some(), desk, PICTURE, round, 1.0);
         let picture = if r.picture.is_some() {
             self.lazy(picture, Want::Cover(address.clone()), &key.1)
         } else {

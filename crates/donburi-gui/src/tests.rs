@@ -611,6 +611,32 @@ fn jobs_leave_the_window_alone() {
     }
 }
 
+#[test]
+fn colours_fade_into_each_other() {
+    use iced::theme::Mode;
+    use std::time::{Duration, Instant};
+    let mut app = App::new(Paths::under(Path::new("/nowhere")));
+    let ground = |app: &App| app.theme().palette().background.r;
+    let _ = app.update(Message::Mode(Mode::Dark));
+    let dark = ground(&app);
+    assert!(dark < 0.2, "the first time there is nothing to fade from");
+    let _ = app.update(Message::Mode(Mode::Light));
+    let begun = Instant::now();
+    assert!(ground(&app) < dark + 0.05);
+    let mut last = ground(&app);
+    for ms in (50..=600).step_by(50) {
+        let _ = app.update(Message::Frame(begun + Duration::from_millis(ms)));
+        let now = ground(&app);
+        assert!(now >= last && now - last < 0.2, "{ms}: {last} to {now}");
+        last = now;
+    }
+    assert!(last > 0.9);
+    // Going back starts from what is seen. The window reads the real time for that.
+    std::thread::sleep(Duration::from_millis(600));
+    let _ = app.update(Message::Mode(Mode::Dark));
+    assert!(ground(&app) > 0.85);
+}
+
 /// A pantry with many rices, each with a picture.
 fn full_pantry(gui: &Gui, count: usize) -> Shelf {
     let card = |n: usize| {

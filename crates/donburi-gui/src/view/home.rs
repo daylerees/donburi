@@ -21,7 +21,7 @@ use crate::{
     app::{App, Go, Message, Picture, Tab},
     art::Desk,
     icon::{Icon, icon, logo},
-    jobs::{Item, Part},
+    jobs::{Item, Part, THUMB},
     style::{self, GAP, Look},
 };
 
@@ -108,7 +108,32 @@ impl App {
             item.env.id().to_owned(),
             first.map(|p| p.file.clone()).unwrap_or_default(),
         );
-        let picture = self.shot(&key, first.is_some(), Desk::new(item), BANNER, 0.0);
+        // The picture of the environment before stays below, until this one covers it.
+        let leaving = self.leaving();
+        let shown = leaving.map_or(1.0, |(_, shown)| shown);
+        let below = leaving.map(|(old, _)| {
+            let first = old.env.manifest.package.previews.first();
+            let key = (
+                old.env.id().to_owned(),
+                first.map(|p| p.file.clone()).unwrap_or_default(),
+            );
+            self.shot(&key, false, Desk::new(old), BANNER, 0.0, 1.0)
+        });
+        // The small picture of the list is there already, and is a softer sight than a drawing.
+        let thumb = (item.env.id().to_owned(), THUMB.to_owned());
+        let soft = matches!(self.pictures.get(&thumb), Some(Picture::Ready(..)));
+        let soft = soft.then(|| self.shot(&thumb, false, Desk::new(item), BANNER, 0.0, shown));
+        let desk = Desk::new(item).shown(if soft.is_some() { 0.0 } else { 1.0 });
+        let expected = first.is_some() && soft.is_none();
+        let picture = self.shot(&key, expected, desk, BANNER, 0.0, shown);
+        let none = || space().into();
+        let picture = stack![
+            below.unwrap_or_else(none),
+            soft.unwrap_or_else(none),
+            picture
+        ]
+        .width(Fill)
+        .height(BANNER);
         let ready = first.is_some() && matches!(self.pictures.get(&key), Some(Picture::Ready(..)));
         let picture: View<'_> = if ready {
             mouse_area(picture)
@@ -116,7 +141,7 @@ impl App {
                 .interaction(iced::mouse::Interaction::Pointer)
                 .into()
         } else {
-            picture
+            picture.into()
         };
 
         let state = self.in_use(item.env.id()).map(|session| {
@@ -180,6 +205,14 @@ impl App {
                 .align_bottom(Fill)
                 .center_x(Fill)
                 .padding(iced::padding::horizontal(super::SIDE)),
+            container(space())
+                .width(Fill)
+                .height(Fill)
+                .style(style::mist(if leaving.is_some() {
+                    self.page_shown()
+                } else {
+                    1.0
+                })),
             see,
         ]
         .height(BANNER)

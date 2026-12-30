@@ -19,7 +19,7 @@ use donburi_core::{
 use iced::futures::TryFutureExt;
 use iced::{
     Color, Subscription, Task, Theme, clipboard, event, keyboard, system,
-    theme::Mode,
+    theme::{Mode, Palette},
     widget::{image::Handle, operation, scrollable},
     window,
 };
@@ -40,6 +40,8 @@ pub const CARDS: usize = 24;
 
 /// How long things take to appear.
 const FADE: Duration = Duration::from_millis(220);
+/// How long the window's colours, and the picture at the top, take to change into others.
+const CHANGE: Duration = Duration::from_millis(550);
 /// How long something may take before the window says that it is going on.
 const PATIENCE: Duration = Duration::from_millis(250);
 /// How long a message without details stays.
@@ -252,6 +254,8 @@ pub struct App {
     pub password: String,
     pub pending: Option<Pending>,
     dark: bool,
+    /// Whether the desktop said if it is dark. The first time, nothing has to fade.
+    mode_known: bool,
     /// The desktop asks for no movement.
     still: bool,
     /// The time that is drawn. It only runs while something moves.
@@ -261,7 +265,9 @@ pub struct App {
     turned: Option<Instant>,
     opened: Option<Instant>,
     /// The colour the window has, the one it had, and since when.
-    tint: (Color, Color, Option<Instant>),
+    tint: (Palette, Palette, Option<Instant>),
+    /// The environment that was looked at before, while the next one's picture covers it.
+    left: Option<String>,
     /// Where the pantry page was scrolled to.
     pantry_at: f32,
 }
@@ -361,6 +367,7 @@ pub enum Effect {
 impl App {
     pub fn new(paths: Paths) -> Self {
         let now = Instant::now();
+        let blue = style::palette(false, style::BLUE);
         App {
             paths,
             items: Vec::new(),
@@ -392,12 +399,14 @@ impl App {
             password: String::new(),
             pending: None,
             dark: false,
+            mode_known: false,
             still: false,
             now,
             born: now,
             turned: None,
             opened: None,
-            tint: (style::BLUE, style::BLUE, None),
+            tint: (blue, blue, None),
+            left: None,
             pantry_at: 0.0,
         }
     }
@@ -415,16 +424,33 @@ impl App {
 
     pub fn theme(&self) -> Theme {
         let (to, from, since) = self.tint;
-        style::theme(self.dark, style::mix(from, to, self.shown(since)))
+        style::theme(style::between(&from, &to, self.changed(since)))
     }
 
     /// How far something that started then has appeared, from 0 to 1.
     pub fn shown(&self, since: Option<Instant>) -> f32 {
-        let Some(since) = since.filter(|_| !self.still) else {
-            return 1.0;
-        };
-        let part = self.now.saturating_duration_since(since).as_secs_f32() / FADE.as_secs_f32();
-        1.0 - (1.0 - part.min(1.0)).powi(3)
+        1.0 - (1.0 - self.part(since, FADE)).powi(3)
+    }
+
+    /// The same for what turns into something else. It starts and ends gently.
+    fn changed(&self, since: Option<Instant>) -> f32 {
+        let part = self.part(since, CHANGE);
+        part * part * (3.0 - 2.0 * part)
+    }
+
+    fn part(&self, since: Option<Instant>, of: Duration) -> f32 {
+        since.filter(|_| !self.still).map_or(1.0, |since| {
+            let gone = self.now.saturating_duration_since(since);
+            (gone.as_secs_f32() / of.as_secs_f32()).min(1.0)
+        })
+    }
+
+    /// The environment whose picture is still seen below the next one, and how far that covers it.
+    pub fn leaving(&self) -> Option<(&Item, f32)> {
+        let shown = self.changed(self.turned);
+        let id = self.left.as_ref().filter(|_| shown < 1.0)?;
+        let item = self.items.iter().find(|i| i.env.id() == id)?;
+        Some((item, shown))
     }
 
     pub fn page_shown(&self) -> f32 {
@@ -475,7 +501,8 @@ impl App {
                     .is_some_and(|n| n.passes() || self.notice_shown(n) < 1.0)
                 || new(self.turned)
                 || new(self.opened)
-                || new(self.tint.2)
+                || self.changed(self.tint.2) < 1.0
+                || self.leaving().is_some()
                 || self.pictures.values().any(|p| match p {
                     Picture::Loading => true,
                     Picture::Broken => false,
@@ -549,23 +576,30 @@ impl App {
             return Task::none();
         }
         let before = self.place();
+        let known = self.mode_known;
         let (dialog, review) = (self.page.is_dialog(), matches!(self.page, Page::Review(_)));
         let effects = self.step(message);
         let tasks = Task::batch(effects.into_iter().map(|e| self.perform(e)));
         self.now = Instant::now();
-        let accent = self.accent();
-        if accent != self.tint.0 {
-            let (to, from, since) = self.tint;
-            let current = style::mix(from, to, self.shown(since));
-            self.tint = (accent, current, Some(self.now));
+        let to = style::palette(self.dark, self.accent());
+        if to != self.tint.0 {
+            let (old, from, since) = self.tint;
+            // It may still be on its way to other colours.
+            let current = style::between(&from, &old, self.changed(since));
+            let since = (known || !self.mode_known).then_some(self.now);
+            self.tint = (to, current, since);
         }
         let opened = self.page.is_dialog() && !dialog;
         if opened {
             self.opened = Some(self.now);
         }
+        let home = std::mem::discriminant(&Page::Home);
         let turned = before != self.place();
         if turned {
             self.turned = Some(self.now);
+            // From one environment to another, only the picture and the words change.
+            let same = before.0 == self.place().0 && self.place().0 == home;
+            self.left = before.1.filter(|_| same);
         }
         if !turned && !opened {
             return tasks;
@@ -968,7 +1002,10 @@ impl App {
                     return vec![Effect::Run(Box::new(Job::Load), Kind::Quiet)];
                 }
             }
-            Message::Mode(mode) => self.dark = mode == Mode::Dark,
+            Message::Mode(mode) => {
+                self.dark = mode == Mode::Dark;
+                self.mode_known = true;
+            }
             Message::Done(result, kind) => {
                 if kind == Kind::Asked {
                     self.busy = None;

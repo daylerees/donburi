@@ -61,7 +61,15 @@ impl App {
         let page = container(container(page).max_width(wide).width(Fill))
             .center_x(Fill)
             .padding(iced::padding::horizontal(SIDE).top(top).bottom(56));
-        let page = scrollable(column![banner, page])
+        // Between environments the picture stays, and only the words below it appear.
+        let whole = if self.leaving().is_some() { 1.0 } else { shown };
+        let words = (whole > shown).then(|| {
+            container(space())
+                .width(Fill)
+                .height(Fill)
+                .style(style::curtain(shown))
+        });
+        let page = scrollable(column![banner, stack![page, words]])
             .id(PAGE)
             .on_scroll(|at| Message::Scrolled(at.absolute_offset().y))
             .direction(scrollable::Direction::Vertical(
@@ -76,7 +84,7 @@ impl App {
         let curtain = container(space())
             .width(Fill)
             .height(Fill)
-            .style(style::curtain(shown));
+            .style(style::curtain(whole));
         let trouble = self.interrupted().map(|says| {
             container(says)
                 .padding(iced::padding::horizontal(SIDE).top(16).bottom(8))
@@ -237,7 +245,7 @@ impl App {
             };
         let first = item.env.manifest.package.previews.first();
         let key = (id.to_owned(), THUMB.to_owned());
-        let thumb = self.shot(&key, first.is_some(), Desk::new(item), 38.0, 7.0);
+        let thumb = self.shot(&key, first.is_some(), Desk::new(item), 38.0, 7.0, 1.0);
         let thumb = match first {
             Some(p) => self.lazy(thumb, Want::Thumb(id.to_owned()), &p.file),
             None => thumb,

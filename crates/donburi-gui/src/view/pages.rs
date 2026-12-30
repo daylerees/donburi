@@ -101,7 +101,7 @@ impl App {
         .width(Fill);
         column![
             row![
-                container(self.shot(&key, seen.is_some(), desk, 200.0, style::LARGE)).width(320),
+                container(self.shot(&key, seen.is_some(), desk, 200.0, style::LARGE, 1.0)).width(320),
                 head
             ]
             .spacing(24)
@@ -234,7 +234,7 @@ impl App {
             let key = (item.env.id().to_owned(), file.clone());
             let shown: View<'_> = match self.pictures.get(&key) {
                 Some(Picture::Broken) => container(small("Cannot be shown")).width(190).into(),
-                _ => container(self.shot(&key, true, Desk::new(item), 119.0, ROUND))
+                _ => container(self.shot(&key, true, Desk::new(item), 119.0, ROUND, 1.0))
                     .width(190)
                     .into(),
             };

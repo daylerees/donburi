@@ -253,9 +253,15 @@ impl App {
         desk: Desk,
         height: f32,
         round: impl Into<border::Radius>,
+        shown: f32,
     ) -> View<'a> {
         let round = round.into();
-        let below = canvas(desk.round(round)).width(Fill).height(height);
+        // While it appears over something else, the drawing would only be seen through it.
+        let there = matches!(self.pictures.get(key), Some(Picture::Ready(_, since, _)) if self.shown(Some(*since)) >= 1.0);
+        let drawn = if there && shown < 1.0 { 0.0 } else { shown };
+        let below = canvas(desk.round(round).shown(drawn))
+            .width(Fill)
+            .height(height);
         let over: Option<View<'a>> = match self.pictures.get(key) {
             Some(Picture::Ready(handle, since, _)) => Some(
                 image(handle.clone())
@@ -263,7 +269,7 @@ impl App {
                     .height(height)
                     .content_fit(iced::ContentFit::Cover)
                     .border_radius(round)
-                    .opacity(self.shown(Some(*since)))
+                    .opacity(self.shown(Some(*since)) * shown)
                     .into(),
             ),
             Some(Picture::Broken) => None,
@@ -272,7 +278,7 @@ impl App {
                 container(space())
                     .width(Fill)
                     .height(height)
-                    .style(style::shimmer(self.clock(), 1.1, round))
+                    .style(style::shimmer(self.clock(), 1.1 * shown, round))
                     .into(),
             ),
         };

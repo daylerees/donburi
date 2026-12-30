@@ -16,30 +16,48 @@ pub const LARGE: f32 = 16.0;
 /// Donburi's own accent.
 pub const BLUE: Color = color!(0x4a6db5);
 
-pub fn theme(dark: bool, accent: Color) -> Theme {
-    let (name, background, text) = if dark {
-        ("Donburi dark", color!(0x12151b), color!(0xe8ebf1))
+/// The window's colours, for an accent.
+pub fn palette(dark: bool, accent: Color) -> Palette {
+    let (background, text) = if dark {
+        (color!(0x12151b), color!(0xe8ebf1))
     } else {
-        ("Donburi light", color!(0xf5f6f9), color!(0x1a212d))
+        (color!(0xf5f6f9), color!(0x1a212d))
     };
-    // Barely there, but the whole window follows.
-    let background = mix(background, accent, 0.035);
-    let (success, warning, danger) = if dark {
-        (color!(0x9cc58f), color!(0xe0b868), color!(0xf09a90))
+    // Faint, but the whole window follows.
+    let background = mix(background, accent, 0.05);
+    let (success, danger) = if dark {
+        (color!(0x9cc58f), color!(0xf09a90))
     } else {
-        (color!(0x3d6b35), color!(0x7d5700), color!(0xa8322a))
+        (color!(0x3d6b35), color!(0xa8322a))
     };
-    Theme::custom(
-        name,
-        Palette {
-            background,
-            text,
-            primary: readable(accent, background),
-            success,
-            warning,
-            danger,
-        },
-    )
+    let primary = readable(accent, background);
+    Palette {
+        background,
+        text,
+        primary,
+        success,
+        // Nothing in the window has a colour for warnings. This holds the colour of words on the
+        // accent, so that it fades along with the others.
+        warning: on(primary),
+        danger,
+    }
+}
+
+/// Colours on their way from one set to another.
+pub fn between(from: &Palette, to: &Palette, amount: f32) -> Palette {
+    let mix = |a, b| mix(a, b, amount);
+    Palette {
+        background: mix(from.background, to.background),
+        text: mix(from.text, to.text),
+        primary: mix(from.primary, to.primary),
+        success: mix(from.success, to.success),
+        warning: mix(from.warning, to.warning),
+        danger: mix(from.danger, to.danger),
+    }
+}
+
+pub fn theme(palette: Palette) -> Theme {
+    Theme::custom("Donburi", palette)
 }
 
 /// The colour itself, or the nearest one that can be read on this background. Accents come from
@@ -69,8 +87,10 @@ pub fn mix(a: Color, b: Color, amount: f32) -> Color {
     }
 }
 
-fn is_dark(theme: &Theme) -> bool {
-    theme.palette().background.relative_luminance() < 0.3
+/// How light the theme is, from 0 to 1. In between only while it changes.
+fn lightness(theme: &Theme) -> f32 {
+    let b = theme.palette().background;
+    (((b.r + b.g + b.b) / 3.0 - 0.2) / 0.6).clamp(0.0, 1.0)
 }
 
 /// The background with some of the text colour in it.
@@ -81,11 +101,7 @@ pub fn tone(theme: &Theme, amount: f32) -> Color {
 
 /// Something raised above the background: white in the light theme.
 fn surface(theme: &Theme) -> Color {
-    if is_dark(theme) {
-        tone(theme, 0.055)
-    } else {
-        Color::WHITE
-    }
+    mix(tone(theme, 0.055), Color::WHITE, lightness(theme))
 }
 
 /// The accent, where it only colours an area.
@@ -95,7 +111,7 @@ fn tint(theme: &Theme, amount: f32) -> Color {
 }
 
 fn shade(theme: &Theme, size: f32) -> Shadow {
-    let strength = if is_dark(theme) { 0.45 } else { 0.13 };
+    let strength = 0.45 - 0.32 * lightness(theme);
     Shadow {
         color: Color::BLACK.scale_alpha(strength),
         offset: Vector::new(0.0, size * 0.3),
@@ -158,8 +174,17 @@ pub fn curtain(shown: f32) -> impl Fn(&Theme) -> container::Style {
 
 /// Lets a picture run out into the page, so that words can stand on its lower part.
 pub fn horizon(theme: &Theme) -> container::Style {
+    runs_out(theme, 1.0)
+}
+
+/// The same shape above the words, which appear while the picture stays.
+pub fn mist(shown: f32) -> impl Fn(&Theme) -> container::Style {
+    move |theme| runs_out(theme, 1.0 - shown)
+}
+
+fn runs_out(theme: &Theme, strength: f32) -> container::Style {
     let colour = theme.palette().background;
-    let to = |alpha| colour.scale_alpha(alpha);
+    let to = |alpha: f32| colour.scale_alpha(alpha * strength);
     let fade = Linear::new(Degrees(180.0))
         .add_stop(0.0, to(0.0))
         .add_stop(0.4, to(0.05))
@@ -290,7 +315,7 @@ impl Look {
         let p = theme.palette();
         match self {
             _ if !works => tone(theme, 0.42),
-            Look::Main | Look::Pill(true) => on(p.primary),
+            Look::Main | Look::Pill(true) => p.warning,
             Look::Danger => on(p.danger),
             Look::Tab(true) => p.primary,
             Look::Bare | Look::Tab(false) => tone(theme, 0.75),
@@ -329,7 +354,7 @@ impl Look {
         };
         if let Some(colour) = solid {
             out.background = Some(if works {
-                mix(colour, on(colour), over).into()
+                mix(colour, self.ink(theme, true), over).into()
             } else {
                 tone(theme, 0.08).into()
             });
@@ -443,7 +468,7 @@ pub fn toggle(theme: &Theme, status: toggler::Status) -> toggler::Style {
     };
     toggler::Style {
         background: ground.into(),
-        foreground: if on_now { on(ground) } else { surface(theme) }.into(),
+        foreground: if on_now { p.warning } else { surface(theme) }.into(),
         ..toggler::default(theme, status)
     }
 }
@@ -479,15 +504,12 @@ mod tests {
         for dark in [true, false] {
             for accent in [0x000000, 0xffffff, 0xffff00, 0xf7a8c4, 0x101030, 0x8fb996] {
                 let [_, r, g, b] = u32::to_be_bytes(accent);
-                let p = theme(dark, Color::from_rgb8(r, g, b)).palette();
+                let p = palette(dark, Color::from_rgb8(r, g, b));
                 assert!(
                     p.primary.relative_contrast(p.background) >= 4.5,
                     "{accent:x}"
                 );
-                assert!(
-                    on(p.primary).relative_contrast(p.primary) >= 4.0,
-                    "{accent:x}"
-                );
+                assert!(p.warning.relative_contrast(p.primary) >= 4.0, "{accent:x}");
             }
         }
     }

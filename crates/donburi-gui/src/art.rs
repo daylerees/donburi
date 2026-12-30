@@ -22,6 +22,8 @@ pub struct Desk {
     dock: bool,
     notice: bool,
     round: Option<Radius>,
+    /// How much of it is there, from 0 to 1.
+    shown: f32,
 }
 
 impl Desk {
@@ -51,7 +53,13 @@ impl Desk {
             dock: has(Role::Dock),
             notice: has(Role::Notifications),
             round: None,
+            shown: 1.0,
         }
+    }
+
+    pub fn shown(mut self, shown: f32) -> Self {
+        self.shown *= shown;
+        self
     }
 
     /// With these corners, where it fills something else.
@@ -84,7 +92,7 @@ impl<Message> Program<Message> for Desk {
         let mut block = |x: f32, y: f32, w: f32, h: f32, round: Radius, colour: Color| {
             let path =
                 Path::rounded_rectangle(Point::new(x, y), Size::new(w.max(1.0), h.max(1.0)), round);
-            frame.fill(&path, colour);
+            frame.fill(&path, colour.scale_alpha(self.shown));
         };
         block(
             0.0,
