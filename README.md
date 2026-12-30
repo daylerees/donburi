@@ -113,3 +113,7 @@ The window's tests press its real buttons. If it looks broken on your graphics d
 
 The references and `schema/` are generated. After changing a format, run
 `UPDATE_DOCS=1 cargo test`.
+
+## Licence
+
+[MIT](LICENSE)

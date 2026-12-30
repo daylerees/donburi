@@ -30,3 +30,8 @@ For a new version, do the last three steps again. Nobody gets it until the entry
 
 Open an issue. For something that could hurt people who have a rice, use "Report a vulnerability"
 under Security instead, so that it can be taken out first.
+
+## Licence
+
+The files here are under the [MIT licence](LICENSE). Each rice has its own, which `donburi search`
+shows.

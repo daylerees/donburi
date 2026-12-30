@@ -63,7 +63,8 @@ library sits under a CLI and an iced GUI.
    - [x] Entries, checks for reviewers, the published list, search, import by name
    - [x] Browsing in the window, news about newer versions and harmful rices
    - [x] `donburi publish`, and a pantry ready to be put online in `pantry/`
-   - [ ] Making it public, with first rices
+   - [x] Making it public
+   - [ ] First rices
 
 ## Known hard parts
 
