@@ -1,10 +1,12 @@
 //! What the pages are made of.
 
+use std::collections::BTreeMap;
+
 use iced::{
     Center, Element, Fill, Font, border, font,
     widget::{
-        button, canvas, column, container, image, row, sensor, space, stack, text, text::Wrapping,
-        text_input,
+        button, canvas, column, container, image, row, rule, sensor, space, stack, text,
+        text::Wrapping, text_input, tooltip,
     },
 };
 
@@ -188,6 +190,67 @@ pub fn field<'a>(hint: &'a str, now: &'a str) -> text_input::TextInput<'a, Messa
         .style(style::field)
 }
 
+/// How a picture is shown.
+#[derive(Clone, Copy)]
+pub struct Frame {
+    height: f32,
+    round: border::Radius,
+    /// How much of it is there, from 0 to 1.
+    shown: f32,
+    zoom: f32,
+    /// Whether there is a picture to wait for.
+    expected: bool,
+}
+
+impl Frame {
+    pub fn new(height: f32, round: impl Into<border::Radius>) -> Self {
+        Frame {
+            height,
+            round: round.into(),
+            shown: 1.0,
+            zoom: 1.0,
+            expected: false,
+        }
+    }
+
+    pub fn expected(self, expected: bool) -> Self {
+        Frame { expected, ..self }
+    }
+
+    pub fn shown(self, shown: f32) -> Self {
+        Frame { shown, ..self }
+    }
+
+    pub fn zoom(self, zoom: f32) -> Self {
+        Frame { zoom, ..self }
+    }
+}
+
+/// The colours of a palette, as dots.
+pub fn swatches<'a>(palette: &BTreeMap<String, String>, size: f32) -> View<'a> {
+    let each = palette.iter().take(8).filter_map(|(name, value)| {
+        let colour = value.parse().ok()?;
+        let dot = container(space()).width(size).height(size);
+        let says = container(small(format!("{name}  {value}")))
+            .padding([5, 9])
+            .style(style::panel);
+        let dot = dot.style(style::swatch(colour));
+        Some(tooltip(dot, says, tooltip::Position::Top).into())
+    });
+    row(each).spacing(if size > 18.0 { 3 } else { 0 }).into()
+}
+
+/// Lines with a rule between them.
+pub fn divided<'a>(lines: impl Iterator<Item = View<'a>>) -> View<'a> {
+    let mut out = column![].spacing(13);
+    for (n, line) in lines.enumerate() {
+        out = out
+            .push((n > 0).then(|| rule::horizontal(1).style(rule::weak)))
+            .push(line);
+    }
+    out.into()
+}
+
 impl App {
     /// The message, unless something is going on. Until that is shown, pressing does nothing.
     pub fn free(&self, message: Message) -> Option<Message> {
@@ -246,29 +309,38 @@ impl App {
     }
 
     /// A picture, over a drawing that stands in for it until it is there and if there is none.
-    pub fn shot<'a>(
-        &'a self,
-        key: &(String, String),
-        expected: bool,
-        desk: Desk,
-        height: f32,
-        round: impl Into<border::Radius>,
-        shown: f32,
-    ) -> View<'a> {
-        let round = round.into();
+    pub fn shot<'a>(&'a self, key: &(String, String), desk: Desk, frame: Frame) -> View<'a> {
+        let Frame {
+            height,
+            round,
+            shown,
+            zoom,
+            expected,
+        } = frame;
+        // On the graphics card, iced 0.14 gives each corner of an image the radius of the opposite
+        // one. Its software renderer does not round them at all.
+        let turned = border::Radius {
+            top_left: round.bottom_right,
+            top_right: round.bottom_left,
+            bottom_right: round.top_left,
+            bottom_left: round.top_right,
+        };
+        let picture = self.pictures.get(key);
         // While it appears over something else, the drawing would only be seen through it.
-        let there = matches!(self.pictures.get(key), Some(Picture::Ready(_, since, _)) if self.shown(Some(*since)) >= 1.0);
+        let there =
+            matches!(picture, Some(Picture::Ready(_, since, _)) if self.shown(Some(*since)) >= 1.0);
         let drawn = if there && shown < 1.0 { 0.0 } else { shown };
         let below = canvas(desk.round(round).shown(drawn))
             .width(Fill)
             .height(height);
-        let over: Option<View<'a>> = match self.pictures.get(key) {
+        let over: Option<View<'a>> = match picture {
             Some(Picture::Ready(handle, since, _)) => Some(
                 image(handle.clone())
                     .width(Fill)
                     .height(height)
                     .content_fit(iced::ContentFit::Cover)
-                    .border_radius(round)
+                    .border_radius(turned)
+                    .scale(zoom)
                     .opacity(self.shown(Some(*since)) * shown)
                     .into(),
             ),
@@ -283,6 +355,10 @@ impl App {
             ),
         };
         stack![below, over].width(Fill).height(height).into()
+    }
+
+    pub fn is_ready(&self, key: &(String, String)) -> bool {
+        matches!(self.pictures.get(key), Some(Picture::Ready(..)))
     }
 
     /// Asks for a picture once this is about to be seen.

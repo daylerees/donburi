@@ -7,26 +7,22 @@ use donburi_core::{
     pantry::News,
 };
 use iced::{
-    Center, Color, Fill, Theme, border,
-    widget::{
-        button, column, container, mouse_area, row, rule, space, stack, text, text::Wrapping,
-        toggler, tooltip,
-    },
+    Center, Fill, Theme,
+    widget::{button, column, container, row, rule, space, text, toggler},
 };
 
+use super::banner::Banner;
 use super::parts::{
-    View, act, body, bold, chip, clean, code, heading, list, notice, panel, press, small, tile,
+    View, act, body, bold, chip, clean, code, divided, heading, list, notice, panel, press, small,
+    tile,
 };
 use crate::{
-    app::{App, Go, Message, Picture, Tab},
+    app::{App, Go, Message, Tab},
     art::Desk,
     icon::{Icon, icon, logo},
     jobs::{Item, Part, THUMB},
     style::{self, GAP, Look},
 };
-
-/// The height of the picture at the top.
-const BANNER: f32 = 390.0;
 
 impl App {
     pub fn welcome(&self) -> View<'_> {
@@ -100,50 +96,9 @@ impl App {
         .into()
     }
 
-    /// The picture, as wide as the page, with the name on its lower part.
-    pub fn banner<'a>(&'a self, item: &'a Item) -> View<'a> {
+    /// The top of an environment's page.
+    pub fn item_banner<'a>(&'a self, item: &'a Item) -> View<'a> {
         let p = &item.env.manifest.package;
-        let first = p.previews.first();
-        let key = (
-            item.env.id().to_owned(),
-            first.map(|p| p.file.clone()).unwrap_or_default(),
-        );
-        // The picture of the environment before stays below, until this one covers it.
-        let leaving = self.leaving();
-        let shown = leaving.map_or(1.0, |(_, shown)| shown);
-        let below = leaving.map(|(old, _)| {
-            let first = old.env.manifest.package.previews.first();
-            let key = (
-                old.env.id().to_owned(),
-                first.map(|p| p.file.clone()).unwrap_or_default(),
-            );
-            self.shot(&key, false, Desk::new(old), BANNER, 0.0, 1.0)
-        });
-        // The small picture of the list is there already, and is a softer sight than a drawing.
-        let thumb = (item.env.id().to_owned(), THUMB.to_owned());
-        let soft = matches!(self.pictures.get(&thumb), Some(Picture::Ready(..)));
-        let soft = soft.then(|| self.shot(&thumb, false, Desk::new(item), BANNER, 0.0, shown));
-        let desk = Desk::new(item).shown(if soft.is_some() { 0.0 } else { 1.0 });
-        let expected = first.is_some() && soft.is_none();
-        let picture = self.shot(&key, expected, desk, BANNER, 0.0, shown);
-        let none = || space().into();
-        let picture = stack![
-            below.unwrap_or_else(none),
-            soft.unwrap_or_else(none),
-            picture
-        ]
-        .width(Fill)
-        .height(BANNER);
-        let ready = first.is_some() && matches!(self.pictures.get(&key), Some(Picture::Ready(..)));
-        let picture: View<'_> = if ready {
-            mouse_area(picture)
-                .on_press(Message::Zoom(true))
-                .interaction(iced::mouse::Interaction::Pointer)
-                .into()
-        } else {
-            picture.into()
-        };
-
         let state = self.in_use(item.env.id()).map(|session| {
             let words = if session { "Running now" } else { "In use" };
             chip(Some(Icon::Check), words, style::good_ink)
@@ -160,64 +115,25 @@ impl App {
                 .padding(0)
                 .style(style::bare)
                 .on_press(Message::Tab(Tab::Programs))
+                .into()
         });
         let mut facts = vec![item.compositor.clone(), format!("version {}", p.version)];
         facts.push(format!("by {}", p.authors.join(", ")));
         facts.extend(p.license.clone());
-        let words = column![
-            row![state, listed, missing].spacing(6),
-            text(clean(&p.name))
-                .size(40)
-                .font(bold())
-                .wrapping(Wrapping::WordOrGlyph),
-            row![
-                container(small(facts.join("  ·  "))).width(Fill),
-                swatches(item)
-            ]
-            .spacing(GAP)
-            .align_y(Center),
-        ]
-        .spacing(8);
-        let see = ready.then(|| {
-            container(
-                button(
-                    row![
-                        icon(Icon::Eye, 15.0, |_: &Theme| Color::WHITE),
-                        text("See the picture").size(13)
-                    ]
-                    .spacing(7)
-                    .align_y(Center),
-                )
-                .padding([7, 13])
-                .style(style::glass)
-                .on_press(Message::Zoom(true)),
-            )
-            .align_right(Fill)
-            .padding(18)
-        });
-        stack![
-            picture,
-            container(space())
-                .width(Fill)
-                .height(Fill)
-                .style(style::horizon),
-            container(container(words).max_width(super::WIDE).width(Fill))
-                .align_bottom(Fill)
-                .center_x(Fill)
-                .padding(iced::padding::horizontal(super::SIDE)),
-            container(space())
-                .width(Fill)
-                .height(Fill)
-                .style(style::mist(if leaving.is_some() {
-                    self.page_shown()
-                } else {
-                    1.0
-                })),
-            see,
-        ]
-        .height(BANNER)
-        .width(Fill)
-        .into()
+        self.banner(Banner {
+            picture: preview_key(item),
+            // The small picture of the list is there already.
+            soft: Some((item.env.id().to_owned(), THUMB.to_owned())),
+            coming: !p.previews.is_empty(),
+            desk: Desk::new(item),
+            leaving: self
+                .leaving()
+                .map(|(old, shown)| (preview_key(old).unwrap_or_default(), Desk::new(old), shown)),
+            chips: [state, listed, missing].into_iter().flatten().collect(),
+            name: &p.name,
+            facts,
+            palette: &item.env.manifest.appearance.palette,
+        })
     }
 
     /// How many programs are known to be missing.
@@ -496,75 +412,11 @@ impl App {
         .spacing(20)
         .into()
     }
-
-    /// The picture as large as the window.
-    pub fn zoomed(&self) -> Option<View<'_>> {
-        let item = self.item().filter(|_| self.zoom)?;
-        let first = item.env.manifest.package.previews.first()?;
-        let key = (item.env.id().to_owned(), first.file.clone());
-        let Some(Picture::Ready(handle, ..)) = self.pictures.get(&key) else {
-            return None;
-        };
-        let words = (!first.alt.is_empty()).then(|| {
-            text(clean(&first.alt))
-                .size(14)
-                .center()
-                .width(Fill)
-                .color(Color::WHITE)
-        });
-        let close = press("Close the picture", Look::Plain, Some(Message::Zoom(false)));
-        let shown = column![
-            iced::widget::image(handle.clone())
-                .width(Fill)
-                .height(Fill)
-                .border_radius(border::radius(12)),
-            words,
-            close
-        ]
-        .spacing(14)
-        .align_x(Center);
-        Some(iced::widget::opaque(
-            mouse_area(
-                container(shown)
-                    .center(Fill)
-                    .padding(36)
-                    .style(style::veil(1.0, 0.86)),
-            )
-            .on_press(Message::Zoom(false)),
-        ))
-    }
 }
 
-/// Lines with a rule between them.
-fn divided<'a>(lines: impl Iterator<Item = View<'a>>) -> View<'a> {
-    let mut out = column![].spacing(13);
-    for (n, line) in lines.enumerate() {
-        out = out
-            .push((n > 0).then(|| rule::horizontal(1).style(rule::weak)))
-            .push(line);
-    }
-    out.into()
-}
-
-/// The environment's colours.
-fn swatches<'a>(item: &Item) -> View<'a> {
-    let palette = &item.env.manifest.appearance.palette;
-    let each = palette.iter().take(8).filter_map(|(name, value)| {
-        let colour = value.parse().ok()?;
-        let dot = container(space()).width(22).height(22);
-        let says = container(small(format!("{name}  {value}")))
-            .padding([5, 9])
-            .style(style::panel);
-        Some(
-            tooltip(
-                dot.style(style::swatch(colour)),
-                says,
-                tooltip::Position::Top,
-            )
-            .into(),
-        )
-    });
-    row(each).spacing(3).into()
+fn preview_key(item: &Item) -> Option<(String, String)> {
+    let first = item.env.manifest.package.previews.first()?;
+    Some((item.env.id().to_owned(), first.file.clone()))
 }
 
 fn file<'a>(path: std::path::PathBuf) -> View<'a> {

@@ -1,7 +1,6 @@
 //! Pages where something is typed or looked over first.
 
 use donburi_core::{
-    common::Role,
     details::LICENSES,
     update::{self, Update},
 };
@@ -11,13 +10,14 @@ use iced::{
 };
 
 use super::parts::{
-    View, act, body, bold, field, heading, list, notice, opening, panel, press, small, tile, title,
+    Frame, View, act, body, bold, field, heading, list, notice, opening, panel, press, small, tile,
+    title,
 };
 use crate::{
     app::{App, Browse, Field, Message, Picture},
     art::Desk,
     icon::{Icon, spinner},
-    jobs::{Found, Item, cover},
+    jobs::Item,
     style::{self, GAP, Look, ROUND},
 };
 
@@ -68,66 +68,6 @@ impl App {
         ]
         .spacing(20)
         .into()
-    }
-
-    pub fn review<'a>(&'a self, found: &'a Found) -> View<'a> {
-        let p = &found.manifest.package;
-        let r = &found.review;
-        let parts: Vec<_> = r
-            .components
-            .iter()
-            .map(|(name, how)| format!("{name}: {how}"))
-            .collect();
-        let palette = &found.manifest.appearance.palette;
-        // The pantry's picture, if it was seen there.
-        let seen = self.cover_of(&p.id);
-        let key = seen.clone().unwrap_or_default();
-        let desk = Desk::of(palette, &[Role::Bar]);
-        let head = column![
-            column![
-                title(&p.name),
-                small(format!(
-                    "{}  ·  version {}  ·  by {}",
-                    found.manifest.environment.compositor,
-                    p.version,
-                    p.authors.join(", ")
-                )),
-                body(&*p.summary),
-            ]
-            .spacing(8),
-            self.answers("Add it", Look::Main, true),
-        ]
-        .spacing(18)
-        .width(Fill);
-        column![
-            row![
-                container(self.shot(&key, seen.is_some(), desk, 200.0, style::LARGE, 1.0)).width(320),
-                head
-            ]
-            .spacing(24)
-            .align_y(Center),
-            notice(
-                true,
-                body(
-                "These are programs as well as settings. Once you use it, it can do anything you can, so add it only if you trust where it comes from."
-            )),
-            list("Warnings", &r.warnings),
-            list("Scripts in it", &r.scripts),
-            list("Started by the compositor's own config", &r.autostart),
-            list("Parts", &parts),
-            list("To know", &found.package.notes),
-        ]
-        .spacing(20)
-        .into()
-    }
-
-    /// The key of a rice's picture in the pantry, if it was read.
-    fn cover_of(&self, id: &str) -> Option<(String, String)> {
-        let cards = self.shelf.iter().flat_map(|s| &s.cards);
-        cards
-            .filter(|c| c.found.rice.id == id)
-            .map(|c| cover(&c.found))
-            .find(|key| self.pictures.contains_key(key))
     }
 
     pub fn create(&self) -> View<'_> {
@@ -234,9 +174,13 @@ impl App {
             let key = (item.env.id().to_owned(), file.clone());
             let shown: View<'_> = match self.pictures.get(&key) {
                 Some(Picture::Broken) => container(small("Cannot be shown")).width(190).into(),
-                _ => container(self.shot(&key, true, Desk::new(item), 119.0, ROUND, 1.0))
-                    .width(190)
-                    .into(),
+                _ => container(self.shot(
+                    &key,
+                    Desk::new(item),
+                    Frame::new(119.0, ROUND).expected(true),
+                ))
+                .width(190)
+                .into(),
             };
             let remove = act(
                 Icon::Trash,

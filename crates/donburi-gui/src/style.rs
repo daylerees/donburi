@@ -194,6 +194,101 @@ fn runs_out(theme: &Theme, strength: f32) -> container::Style {
     container::Style::default().background(Gradient::Linear(fade))
 }
 
+/// Colour that runs out downwards.
+pub fn glow(theme: &Theme) -> container::Style {
+    let p = theme.palette();
+    let to = |alpha| p.primary.scale_alpha(alpha);
+    let fade = Linear::new(Degrees(180.0))
+        .add_stop(0.0, to(0.17))
+        .add_stop(0.5, to(0.06))
+        .add_stop(1.0, to(0.0));
+    container::Style::default().background(Gradient::Linear(fade))
+}
+
+/// Covers a card that is still appearing.
+pub fn cover(shown: f32) -> impl Fn(&Theme) -> container::Style {
+    move |theme| curtain(shown)(theme).border(border::rounded(LARGE))
+}
+
+/// The colours of someone's rice, for the panel that shows it off.
+#[derive(Debug, Clone, Copy)]
+pub struct Own {
+    ground: Color,
+    raised: Color,
+    pub ink: Color,
+    accent: Color,
+}
+
+impl Own {
+    pub fn of(palette: &std::collections::BTreeMap<String, String>) -> Self {
+        let get = |name| crate::art::colour(palette, name);
+        let ground = get("background").unwrap_or(color!(0x2a2f38));
+        let ink = get("text").filter(|c| c.relative_contrast(ground) >= 4.5);
+        Own {
+            ground,
+            raised: get("surface").unwrap_or(ground),
+            ink: ink.unwrap_or_else(|| on(ground)),
+            accent: readable(get("accent").unwrap_or(BLUE), ground),
+        }
+    }
+
+    pub fn between(from: Own, to: Own, amount: f32) -> Self {
+        let mix = |a, b| mix(a, b, amount);
+        Own {
+            ground: mix(from.ground, to.ground),
+            raised: mix(from.raised, to.raised),
+            ink: mix(from.ink, to.ink),
+            accent: mix(from.accent, to.accent),
+        }
+    }
+
+    pub fn accent(self) -> Color {
+        self.accent
+    }
+
+    pub fn panel(self) -> impl Fn(&Theme) -> container::Style {
+        move |theme| {
+            let fade = Linear::new(Degrees(115.0))
+                .add_stop(0.0, mix(self.ground, self.accent, 0.12))
+                .add_stop(0.45, self.ground)
+                .add_stop(1.0, self.raised);
+            container::Style::default()
+                .background(Gradient::Linear(fade))
+                .border(
+                    border::rounded(22)
+                        .width(1)
+                        .color(mix(self.ground, self.accent, 0.35)),
+                )
+                .shadow(Shadow {
+                    color: self.accent.scale_alpha(0.25),
+                    ..shade(theme, 34.0)
+                })
+        }
+    }
+
+    /// A button on that panel: the main one, or another.
+    pub fn button(self, main: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+        move |_, status| {
+            let over = if status == button::Status::Active {
+                0.0
+            } else {
+                0.12
+            };
+            let (ground, ink) = if main {
+                (mix(self.accent, self.ink, over), on(self.accent))
+            } else {
+                (mix(self.ground, self.ink, 0.1 + over), self.ink)
+            };
+            button::Style {
+                background: Some(ground.into()),
+                text_color: ink,
+                border: border::rounded(ROUND),
+                ..button::Style::default()
+            }
+        }
+    }
+}
+
 /// Something is on its way here. A light runs over it.
 pub fn shimmer(
     clock: f32,
@@ -387,26 +482,32 @@ impl Look {
 
 /// A card that is one large button. It rises a little under the mouse.
 pub fn card(theme: &Theme, status: button::Status) -> button::Style {
-    let p = theme.palette();
-    let up = matches!(status, button::Status::Hovered | button::Status::Pressed);
-    button::Style {
-        background: Some(surface(theme).into()),
-        text_color: p.text,
-        border: border::rounded(LARGE).width(1).color(if up {
-            p.primary
-        } else {
-            tone(theme, 0.09)
-        }),
-        shadow: if up {
-            Shadow {
-                color: p.primary.scale_alpha(0.28),
-                offset: Vector::new(0.0, 8.0),
-                blur_radius: 26.0,
-            }
-        } else {
-            shade(theme, 6.0)
-        },
-        ..button::Style::default()
+    glowing(theme.palette().primary)(theme, status)
+}
+
+/// The same with a light of another colour.
+pub fn glowing(light: Color) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |theme, status| {
+        let up = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        button::Style {
+            background: Some(surface(theme).into()),
+            text_color: theme.palette().text,
+            border: border::rounded(LARGE).width(1).color(if up {
+                light
+            } else {
+                tone(theme, 0.09)
+            }),
+            shadow: if up {
+                Shadow {
+                    color: light.scale_alpha(0.38),
+                    offset: Vector::new(0.0, 8.0),
+                    blur_radius: 28.0,
+                }
+            } else {
+                shade(theme, 6.0)
+            },
+            ..button::Style::default()
+        }
     }
 }
 

@@ -102,6 +102,17 @@ pub struct Found {
     pub package: Package,
     pub manifest: Manifest,
     pub review: Review,
+    /// The compositor's name.
+    pub compositor: String,
+}
+
+impl Found {
+    /// The name of its first picture among those that are shown, and what it shows.
+    pub fn preview(&self) -> Option<((String, String), &str)> {
+        let first = self.manifest.package.previews.first()?;
+        let whose = format!("found:{}", self.manifest.package.id);
+        Some(((whose, first.file.clone()), &first.alt))
+    }
 }
 
 /// What an environment needs installed.
@@ -127,6 +138,8 @@ pub enum Job {
     Motion,
     /// Reads the picture of a rice in the pantry.
     Cover(pantry::Found),
+    /// Reads the picture of something that is not imported yet.
+    Preview(Arc<Found>),
     /// Reads an environment's first picture, for the list.
     Thumb(Env),
     Picture(Env, String),
@@ -251,7 +264,10 @@ impl Job {
     /// would keep the window from being drawn.
     pub fn start(self, paths: Paths) -> oneshot::Receiver<Result<Done, Error>> {
         let (send, receive) = oneshot::channel();
-        let picture = matches!(self, Job::Cover(_) | Job::Thumb(_) | Job::Picture(..));
+        let picture = matches!(
+            self,
+            Job::Cover(_) | Job::Preview(_) | Job::Thumb(_) | Job::Picture(..)
+        );
         let work = Box::new(move || {
             let _ = send.send(self.run(&paths));
         });
@@ -294,6 +310,13 @@ impl Job {
                 let shown = data.and_then(|d| fit(Cursor::new(d), LARGE));
                 let (id, commit) = cover(&found);
                 Done::Picture(id, commit, shown)
+            }
+            Job::Preview(found) => {
+                let Some(((whose, file), _)) = found.preview() else {
+                    return Ok(Done::Opened);
+                };
+                let shown = picture_in(&found.package.dir, &file, LARGE);
+                Done::Picture(whose, file, shown)
             }
             Job::Thumb(env) => {
                 let first = env.manifest.package.previews.first();
@@ -343,7 +366,12 @@ impl Job {
                 };
                 let package = source::open(paths, &from, options)?;
                 let (manifest, review) = source::review(&package.dir)?;
+                let id = &manifest.environment.compositor;
+                let compositor = check::adapters(&package.dir)
+                    .get(id)
+                    .map_or_else(|| id.clone(), |a| a.tool.name.clone());
                 Done::Fetched(Arc::new(Found {
+                    compositor,
                     package,
                     manifest,
                     review,
@@ -588,7 +616,11 @@ fn motion() -> bool {
 
 /// One of the package's screenshots, made small enough to draw quickly.
 fn picture(env: &Env, file: &str, room: (u32, u32)) -> Option<Handle> {
-    let package = env.dir.join("package").canonicalize().ok()?;
+    picture_in(&env.dir.join("package"), file, room)
+}
+
+fn picture_in(package: &Path, file: &str, room: (u32, u32)) -> Option<Handle> {
+    let package = package.canonicalize().ok()?;
     let file = package.join(file).canonicalize().ok()?;
     if !file.starts_with(&package) {
         return None;

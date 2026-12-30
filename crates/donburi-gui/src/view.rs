@@ -1,10 +1,12 @@
 //! The window: a sidebar, a page, and what is shown on top of it.
 
+mod banner;
 mod dialogs;
 mod home;
 mod pages;
 mod pantry;
 mod parts;
+mod review;
 
 use donburi_core::{pantry::News, switch::Desktop};
 use iced::{
@@ -22,7 +24,7 @@ use crate::{
     jobs::{Item, THUMB},
     style::{self, GAP, Look},
 };
-use parts::{MOST, View, act, body, bold, clean, notice, press, small};
+use parts::{Frame, MOST, View, act, body, bold, clean, notice, press, small};
 
 /// The widest a page gets, and the pantry, and the room beside them.
 const WIDE: f32 = 900.0;
@@ -36,14 +38,21 @@ impl App {
             // Dialogs are shown over the environment.
             Page::Home | Page::Use(..) | Page::Password(_) | Page::Remove => match self.item() {
                 Some(item) => {
-                    banner = Some(self.banner(item));
+                    banner = Some(self.item_banner(item));
                     self.details(item)
                 }
                 None => self.welcome(),
             },
             Page::Pantry => self.pantry(),
             Page::Import => self.import(),
-            Page::Review(found) => self.review(found),
+            Page::Peek(peek) => {
+                banner = Some(self.peek_banner(peek));
+                self.peek(peek)
+            }
+            Page::Review(found) => {
+                banner = Some(self.found_banner(found));
+                self.review(found)
+            }
             Page::Create => self.create(),
             Page::Export => self.export(),
             Page::Details => self.edit(),
@@ -61,6 +70,13 @@ impl App {
         let page = container(container(page).max_width(wide).width(Fill))
             .center_x(Fill)
             .padding(iced::padding::horizontal(SIDE).top(top).bottom(56));
+        // The pantry has some of its colour behind its first lines.
+        let glow = matches!(self.page, Page::Pantry).then(|| {
+            container(space())
+                .width(Fill)
+                .height(420)
+                .style(style::glow)
+        });
         // Between environments the picture stays, and only the words below it appear.
         let whole = if self.leaving().is_some() { 1.0 } else { shown };
         let words = (whole > shown).then(|| {
@@ -69,18 +85,21 @@ impl App {
                 .height(Fill)
                 .style(style::curtain(shown))
         });
-        let page = scrollable(column![banner, stack![page, words]])
-            .id(PAGE)
-            .on_scroll(|at| Message::Scrolled(at.absolute_offset().y))
-            .direction(scrollable::Direction::Vertical(
-                scrollable::Scrollbar::new()
-                    .width(7)
-                    .scroller_width(7)
-                    .margin(3),
-            ))
-            .style(style::scroll)
-            .height(Fill)
-            .width(Fill);
+        let page = scrollable(column![
+            banner,
+            stack![page, words].push_under(glow.map_or_else(|| space().into(), View::from))
+        ])
+        .id(PAGE)
+        .on_scroll(|at| Message::Scrolled(at.absolute_offset().y))
+        .direction(scrollable::Direction::Vertical(
+            scrollable::Scrollbar::new()
+                .width(7)
+                .scroller_width(7)
+                .margin(3),
+        ))
+        .style(style::scroll)
+        .height(Fill)
+        .width(Fill);
         let curtain = container(space())
             .width(Fill)
             .height(Fill)
@@ -103,7 +122,7 @@ impl App {
 
     /// A line along the top for as long as something is being done.
     fn progress(&self) -> Option<View<'_>> {
-        self.waiting().map(|_| {
+        (self.waiting().is_some() || self.peeking()).then(|| {
             container(space())
                 .width(Fill)
                 .height(3)
@@ -158,7 +177,7 @@ impl App {
             .on_press_maybe(message)
             .into()
         };
-        let reviewing = matches!(self.page, Page::Review(_));
+        let reviewing = matches!(self.page, Page::Review(_) | Page::Peek(_));
         let places = column![
             place(
                 Icon::Grid,
@@ -245,7 +264,11 @@ impl App {
             };
         let first = item.env.manifest.package.previews.first();
         let key = (id.to_owned(), THUMB.to_owned());
-        let thumb = self.shot(&key, first.is_some(), Desk::new(item), 38.0, 7.0, 1.0);
+        let thumb = self.shot(
+            &key,
+            Desk::new(item),
+            Frame::new(38.0, 7.0).expected(first.is_some()),
+        );
         let thumb = match first {
             Some(p) => self.lazy(thumb, Want::Thumb(id.to_owned()), &p.file),
             None => thumb,

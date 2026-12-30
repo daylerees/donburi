@@ -426,9 +426,10 @@ fn pictures_are_shown_and_broken_ones_are_not() {
         gui.click("Look inside");
         gui.click("Add it");
         assert_eq!(gui.app.chosen.as_ref(), Some(&id));
-        assert_eq!(gui.ready(), n + 1, "only the good one");
+        // The good one was shown before it was added, too.
+        assert_eq!(gui.ready(), n + 2, "only the good one");
         gui.look(800.0);
-        assert_eq!(gui.ready(), 2, "and its small one in the list");
+        assert_eq!(gui.ready(), 3, "and its small one in the list");
         assert_eq!(gui.sees("See the picture"), good);
         if good {
             gui.click("See the picture");
@@ -500,9 +501,12 @@ fn a_rice_is_found_in_the_pantry_and_imported() {
     assert_eq!(gui.ready(), 2);
     gui.click("niri");
     assert!(gui.sees("Dune") && !gui.sees("Moss"));
-    // Its commit does not exist. The page stays, with the reason.
+    // Its commit does not exist. Its page stays, with the reason.
     gui.click("Look inside");
     assert!(gui.app.notice.as_ref().is_some_and(|n| n.bad) && gui.sees("Dune"));
+    gui.click("Try again");
+    assert!(gui.sees("Try again") && !gui.sees("Getting the files…"));
+    gui.click("Cancel");
     gui.click("niri");
     gui.send(Message::Words("mos".into()));
     assert!(gui.sees("Moss") && !gui.sees("Dune"));
@@ -671,6 +675,7 @@ fn full_pantry(gui: &Gui, count: usize) -> Shelf {
 fn pictures_are_only_read_when_they_come_into_view() {
     let mut gui = Gui::new();
     let shelf = full_pantry(&gui, 100);
+    gui.app.pick = 0;
     gui.app.page = Page::Pantry;
     gui.app.shelf = Some(shelf.into());
     assert!(gui.app.pictures.is_empty());
@@ -685,6 +690,54 @@ fn pictures_are_only_read_when_they_come_into_view() {
     assert!(gui.sees("R024"));
     gui.send(Message::Words("r09".into()));
     assert!(gui.sees("10 rices") && gui.sees("R099"));
+}
+
+#[test]
+fn a_rice_has_its_page_before_its_files() {
+    let mut gui = Gui::new();
+    let address = pantry(&gui);
+    gui.click("Pantry");
+    gui.send(Message::Field(address));
+    gui.click("Look in it");
+    let look = || Message::Look("main:sam/moss".into());
+    let mut fetch = gui.app.step(look());
+    let peeks =
+        |gui: &Gui| gui.sees("Moss") && gui.sees("Words.") && gui.sees("Getting the files…");
+    assert!(peeks(&gui) && gui.sees("Cancel") && gui.app.busy.is_none());
+    // It can be left before they come, and they do not bring it back.
+    gui.click("Cancel");
+    gui.run(std::mem::take(&mut fetch));
+    assert!(matches!(gui.app.page, Page::Pantry));
+    // Nor do they fill in the page of another.
+    let first = gui.app.step(look());
+    let second = gui.app.step(Message::Look("main:sam/dune".into()));
+    gui.run(first);
+    assert!(gui.sees("Dune") && gui.sees("Getting the files…"));
+    gui.run(second);
+    assert!(gui.sees("Try again"));
+    gui.send(look());
+    assert!(gui.sees("Moss") && !gui.sees("Getting the files…"));
+    gui.click("Add it");
+    assert_eq!(gui.app.items.len(), 1);
+}
+
+#[test]
+fn another_rice_is_picked_out() {
+    let mut gui = Gui::new();
+    gui.app.shelf = Some(full_pantry(&gui, 3).into());
+    gui.app.page = Page::Pantry;
+    gui.app.pick = 2;
+    let now = |gui: &Gui| gui.app.picked().unwrap().0.found.rice.id.clone();
+    let first = now(&gui);
+    assert!(gui.sees("Today's pick"));
+    gui.click("Another one");
+    assert!(gui.sees("How about this one?"));
+    assert_ne!(now(&gui), first);
+    gui.click("Have a look");
+    assert!(matches!(gui.app.page, Page::Peek(_) | Page::Review(_)));
+    gui.send(Message::Back);
+    gui.send(Message::Words("r00".into()));
+    assert!(!gui.sees("Another one"));
 }
 
 #[test]

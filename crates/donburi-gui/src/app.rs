@@ -42,6 +42,9 @@ pub const CARDS: usize = 24;
 const FADE: Duration = Duration::from_millis(220);
 /// How long the window's colours, and the picture at the top, take to change into others.
 const CHANGE: Duration = Duration::from_millis(550);
+/// Cards appear one after another, up to this many.
+const STEP: Duration = Duration::from_millis(45);
+const LAST: u32 = 11;
 /// How long something may take before the window says that it is going on.
 const PATIENCE: Duration = Duration::from_millis(250);
 /// How long a message without details stays.
@@ -53,6 +56,8 @@ pub enum Page {
     Home,
     Pantry,
     Import,
+    /// A rice from the pantry, while its files are fetched. What the list says is shown already.
+    Peek(Box<Peek>),
     Review(Arc<Found>),
     Create,
     Export,
@@ -64,6 +69,21 @@ pub enum Page {
     /// Asks for the password, where the desktop has no window for that. Also gives the commands
     /// that do the same in a terminal.
     Password(Vec<String>),
+}
+
+pub struct Peek {
+    pub card: Card,
+    /// Answers for another number come from a rice that was left.
+    pub number: usize,
+    pub failed: bool,
+}
+
+/// The card under the mouse, the one that was, and since when.
+#[derive(Default)]
+pub struct Hover {
+    now: Option<String>,
+    before: Option<String>,
+    since: Option<Instant>,
 }
 
 impl Page {
@@ -226,8 +246,16 @@ pub struct App {
     pub zoom: bool,
     /// How many cards the pantry page has so far.
     pub cards: usize,
-    /// Address of the rice that is being fetched from the pantry.
-    pub looking: Option<String>,
+    /// How many rices from the pantry were looked at.
+    peeks: usize,
+    /// When the files of the one that is looked at arrived.
+    arrived: Option<Instant>,
+    /// Which rice is picked out on the pantry page. It starts with another one each day.
+    pub pick: usize,
+    picked: Option<Instant>,
+    /// When the cards of the pantry page began to appear.
+    dealt: Option<Instant>,
+    pub hover: Hover,
     /// The first look at the environments or their programs failed, so nothing is on its way.
     pub stalled: bool,
     pub form: Form,
@@ -283,6 +311,10 @@ pub enum Message {
     Scrolled(f32),
     Tab(Tab),
     Zoom(bool),
+    /// Pick out another rice.
+    Another,
+    /// The mouse came to a card, or left it.
+    Hover(String, bool),
     /// Read the environments again, after that failed.
     Retry,
     Choose(String),
@@ -353,6 +385,8 @@ pub enum Browse {
 pub enum Kind {
     Asked,
     Quiet,
+    /// The files of a rice that is looked at, by its number.
+    Peek(usize),
 }
 
 /// Something to do outside the window's own state.
@@ -362,6 +396,12 @@ pub enum Effect {
     Copy(String),
     /// Gets a picture ready to be drawn. Large ones take a moment.
     Upload((String, String), Handle),
+}
+
+/// The number of this day.
+fn today() -> usize {
+    let since = std::time::SystemTime::UNIX_EPOCH.elapsed();
+    since.map_or(0, |s| usize::try_from(s.as_secs() / 86_400).unwrap_or(0))
 }
 
 impl App {
@@ -379,7 +419,12 @@ impl App {
             tab: Tab::default(),
             zoom: false,
             cards: CARDS,
-            looking: None,
+            peeks: 0,
+            arrived: None,
+            pick: today(),
+            picked: None,
+            dealt: None,
+            hover: Hover::default(),
             stalled: false,
             form: Form::default(),
             take: BTreeSet::new(),
@@ -494,6 +539,11 @@ impl App {
         let new = |since: Option<Instant>| self.shown(since) < 1.0;
         !self.still
             && (self.busy.is_some()
+                || self.peeking()
+                || new(self.arrived)
+                || new(self.hover.since)
+                || self.changed(self.picked) < 1.0
+                || self.dealt(usize::MAX) < 1.0
                 || (!self.stalled && (self.status.is_none() || self.checking_programs()))
                 || self
                     .notice
@@ -522,13 +572,62 @@ impl App {
     /// The colour of what is looked at.
     fn accent(&self) -> Color {
         let own = match &self.page {
-            Page::Pantry | Page::Import | Page::Create => None,
+            Page::Pantry => self
+                .picked()
+                .and_then(|(card, _)| art::colour(&card.found.rice.palette, "accent")),
+            Page::Peek(peek) => art::colour(&peek.card.found.rice.palette, "accent"),
+            Page::Import | Page::Create => None,
             Page::Review(found) => art::colour(&found.manifest.appearance.palette, "accent"),
             _ => self
                 .item()
                 .and_then(|i| art::colour(&i.env.manifest.appearance.palette, "accent")),
         };
         own.unwrap_or(style::BLUE)
+    }
+
+    /// The rice that is picked out, and the one before while it still can be seen.
+    pub fn picked(&self) -> Option<(&Card, Option<(&Card, f32)>)> {
+        let cards = self.shelf.iter().flat_map(|s| &s.cards);
+        let good: Vec<_> = cards
+            .filter(|c| c.found.rice.picture.is_some() && !c.found.rice.unavailable)
+            .collect();
+        let at = |n: usize| good.get(n.checked_rem(good.len())?).copied();
+        let shown = self.changed(self.picked);
+        let before = at(self.pick.wrapping_sub(1)).filter(|_| shown < 1.0);
+        Some((at(self.pick)?, before.map(|b| (b, shown))))
+    }
+
+    pub fn asked_another(&self) -> bool {
+        self.picked.is_some()
+    }
+
+    /// How far a card has appeared, by its place.
+    pub fn dealt(&self, place: usize) -> f32 {
+        let place = u32::try_from(place).unwrap_or(LAST).min(LAST);
+        self.shown(self.dealt.map(|since| since + STEP * place))
+    }
+
+    /// How far the mouse has drawn a card out.
+    pub fn drawn_out(&self, address: &str) -> f32 {
+        let is = |which: &Option<String>| which.as_deref() == Some(address);
+        let shown = self.shown(self.hover.since);
+        if is(&self.hover.now) {
+            shown
+        } else if is(&self.hover.before) {
+            1.0 - shown
+        } else {
+            0.0
+        }
+    }
+
+    /// How far what was in the files has appeared.
+    pub fn arrived(&self) -> f32 {
+        self.shown(self.arrived)
+    }
+
+    /// Whether the files of a rice are on their way.
+    pub fn peeking(&self) -> bool {
+        matches!(&self.page, Page::Peek(peek) if !peek.failed)
     }
 
     /// The page behind any dialog.
@@ -577,7 +676,11 @@ impl App {
         }
         let before = self.place();
         let known = self.mode_known;
-        let (dialog, review) = (self.page.is_dialog(), matches!(self.page, Page::Review(_)));
+        let (dialog, review) = (
+            self.page.is_dialog(),
+            matches!(self.page, Page::Review(_) | Page::Peek(_)),
+        );
+        let peek = matches!(self.page, Page::Peek(_));
         let effects = self.step(message);
         let tasks = Task::batch(effects.into_iter().map(|e| self.perform(e)));
         self.now = Instant::now();
@@ -594,7 +697,12 @@ impl App {
             self.opened = Some(self.now);
         }
         let home = std::mem::discriminant(&Page::Home);
-        let turned = before != self.place();
+        // The files of a rice only fill in what was missing on its page.
+        let arrived = peek && matches!(self.page, Page::Review(_));
+        if arrived {
+            self.arrived = Some(self.now);
+        }
+        let turned = before != self.place() && !arrived;
         if turned {
             self.turned = Some(self.now);
             // From one environment to another, only the picture and the words change.
@@ -716,7 +824,7 @@ impl App {
 
     /// Goes back one page, which is the start unless a rice from the pantry was looked at.
     fn back(&mut self) {
-        let to_pantry = self.from_pantry && matches!(self.page, Page::Review(_));
+        let to_pantry = self.from_pantry && matches!(self.page, Page::Review(_) | Page::Peek(_));
         self.home();
         self.notice = None;
         if to_pantry {
@@ -937,16 +1045,42 @@ impl App {
                 return self.ask("Looking in the pantry", Job::Shelf { fetch });
             }
             Message::Look(from) => {
-                if self.busy.is_some() {
+                let mut cards = self.shelf.iter().flat_map(|s| &s.cards);
+                let Some(card) = cards.find(|c| c.found.address() == from).cloned() else {
                     return Vec::new();
-                }
+                };
+                let cover = self.want(Want::Cover(from.clone()));
+                self.home();
+                self.notice = None;
+                self.arrived = None;
                 self.from_pantry = true;
-                self.looking = Some(from.clone());
-                let job = Job::Fetch {
+                self.peeks += 1;
+                let number = self.peeks;
+                self.page = Page::Peek(Box::new(Peek {
+                    card,
+                    number,
+                    failed: false,
+                }));
+                let job = Box::new(Job::Fetch {
                     from,
                     compositor: None,
-                };
-                return self.ask("Getting the files", job);
+                });
+                let fetch = Effect::Run(job, Kind::Peek(number));
+                return cover.into_iter().chain([fetch]).collect();
+            }
+            Message::Another => {
+                self.pick = self.pick.wrapping_add(1);
+                self.picked = Some(Instant::now());
+            }
+            Message::Hover(address, on) => {
+                let here = self.hover.now.as_ref() == Some(&address);
+                if on != here {
+                    self.hover = Hover {
+                        before: self.hover.now.take(),
+                        now: on.then_some(address),
+                        since: Some(Instant::now()),
+                    };
+                }
             }
             Message::Submit => return self.submit(),
             Message::Compositor(id) => return self.fetch(Some(id)),
@@ -1007,10 +1141,16 @@ impl App {
                 self.mode_known = true;
             }
             Message::Done(result, kind) => {
+                if let Kind::Peek(of) = kind {
+                    match &mut self.page {
+                        Page::Peek(peek) if peek.number == of => peek.failed = result.is_err(),
+                        // It was left before the files came.
+                        _ => return Vec::new(),
+                    }
+                }
                 if kind == Kind::Asked {
                     self.busy = None;
                     self.busy_since = None;
-                    self.looking = None;
                 }
                 return match *result {
                     Ok(done) => self.done(done),
@@ -1036,6 +1176,7 @@ impl App {
             (Go::Pantry, _) => {
                 self.page = Page::Pantry;
                 self.cards = CARDS;
+                self.dealt = Some(Instant::now());
                 // What is known already is shown while the newest is fetched.
                 let mut out = Vec::new();
                 if self.shelf.is_none() {
@@ -1144,7 +1285,7 @@ impl App {
                 }
                 _ => Vec::new(),
             },
-            Page::Home | Page::Export => Vec::new(),
+            Page::Home | Page::Export | Page::Peek(_) => Vec::new(),
         }
     }
 
@@ -1243,6 +1384,9 @@ impl App {
                     ));
                 }
                 self.field.clear();
+                if self.shelf.as_ref().is_none_or(|s| s.cards.is_empty()) {
+                    self.dealt = Some(Instant::now());
+                }
                 self.shelf = Some(shelf);
                 // There may be news about what the user has.
                 reload()
@@ -1264,8 +1408,16 @@ impl App {
             }
             Done::Fetched(found) => {
                 self.choices.clear();
+                let key = found.preview().map(|(key, _)| key);
+                let job = Job::Preview(found.clone());
                 self.page = Page::Review(found);
-                Vec::new()
+                key.and_then(|key| {
+                    // The last one of that name may have been another version.
+                    self.pictures.remove(&key);
+                    self.load(key, job)
+                })
+                .into_iter()
+                .collect()
             }
             Done::Added { id, notes } => {
                 self.home();
