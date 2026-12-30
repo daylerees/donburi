@@ -15,7 +15,7 @@ use donburi_core::{
     activation::{self, SelfStarter},
     adapter, check,
     common::{Role, Start},
-    convert::{self, Options},
+    convert::Options,
     details::{self, Details},
     export::{self, Draft},
     login::{self, Ask},
@@ -157,10 +157,6 @@ pub enum Job {
         compositor: Option<String>,
     },
     Import(Arc<Found>),
-    Create {
-        name: String,
-        compositor: Option<String>,
-    },
     /// Which programs a new rice could be made of are here already.
     Installed,
     /// Starts a new rice from choices, or from an environment and a name.
@@ -395,23 +391,6 @@ impl Job {
                 id: found.package.import(&store)?.id().into(),
                 notes: Vec::new(),
             },
-            Job::Create { name, compositor } => {
-                let id = if name.contains('/') {
-                    name
-                } else {
-                    format!("local/{name}")
-                };
-                let options = Options {
-                    id: Some(id),
-                    compositor,
-                    origin: None,
-                };
-                let made = convert::capture(paths, &options)?;
-                Done::Added {
-                    id: store.import(made.folder.path())?.id().into(),
-                    notes: made.notes,
-                }
-            }
             Job::Wallpaper(path) => {
                 let (whose, file) = wallpaper(&path);
                 let found = File::open(&path).ok();

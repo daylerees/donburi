@@ -57,12 +57,6 @@ impl App {
                 "A file, or someone's dotfiles",
                 self.free(Message::Go(Go::Import))
             ),
-            tile(
-                Icon::Copy,
-                "Copy my desktop",
-                "Start from what you use now",
-                self.free(Message::Go(Go::Create))
-            ),
         ]
         .spacing(16);
         column![

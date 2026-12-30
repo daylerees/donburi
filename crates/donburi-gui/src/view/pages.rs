@@ -70,19 +70,6 @@ impl App {
         .into()
     }
 
-    pub fn create(&self) -> View<'_> {
-        let ready = !self.field.trim().is_empty() && self.choices.is_empty();
-        column![
-            opening("Copy my desktop", "Makes an environment from the desktop you use now. Your files are only read, and the copy is yours to change."),
-            self.input("my-desktop"),
-            small("Small letters, numbers and dashes. Put your name in front to share it: sam/my-desktop."),
-            self.choose_one(),
-            self.answers("Make the copy", Look::Main, ready),
-        ]
-        .spacing(16)
-        .into()
-    }
-
     /// One line of the details page.
     pub fn line<'a>(
         &'a self,

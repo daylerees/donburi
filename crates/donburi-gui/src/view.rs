@@ -54,7 +54,6 @@ impl App {
                 banner = Some(self.found_banner(found));
                 self.review(found)
             }
-            Page::Create => self.create(),
             Page::New => self.new_rice(),
             Page::Export => self.export(),
             Page::Details => self.edit(),
@@ -219,12 +218,6 @@ impl App {
                 "Import",
                 matches!(self.page, Page::Import) || (reviewing && !self.from_pantry),
                 Go::Import
-            ),
-            place(
-                Icon::Copy,
-                "Copy my desktop",
-                matches!(self.page, Page::Create),
-                Go::Create
             ),
         ]
         .spacing(2);

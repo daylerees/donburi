@@ -69,7 +69,6 @@ pub enum Page {
     /// A rice from the pantry, while its files are fetched. What the list says is shown already.
     Peek(Box<Peek>),
     Review(Arc<Found>),
-    Create,
     /// A new rice, from choices or from an environment.
     New,
     Export,
@@ -308,7 +307,7 @@ pub struct App {
     pub busy: Option<&'static str>,
     busy_since: Option<Instant>,
     pub notice: Option<Notice>,
-    /// Import: address or path. Create: name. Export: file to write.
+    /// Import: address or path. New: name. Export: file to write.
     pub field: String,
     /// Compositors to choose from, when the files have several.
     pub choices: Vec<String>,
@@ -417,7 +416,6 @@ pub enum Message {
 pub enum Go {
     Pantry,
     Import,
-    Create,
     New,
     /// The same, from the environment that is looked at.
     Remix,
@@ -690,7 +688,7 @@ impl App {
                 .copied_item()
                 .and_then(|i| art::colour(&i.env.manifest.appearance.palette, "accent")),
             Page::New => art::colour(&self.begin.plan.palette(), "accent"),
-            Page::Import | Page::Create => None,
+            Page::Import => None,
             Page::Review(found) => art::colour(&found.manifest.appearance.palette, "accent"),
             _ => self
                 .item()
@@ -752,7 +750,7 @@ impl App {
             &self.page
         };
         // The pages that are not about an environment stay when another is chosen.
-        let about = !matches!(page, Page::Pantry | Page::Import | Page::Create | Page::New);
+        let about = !matches!(page, Page::Pantry | Page::Import | Page::New);
         (
             std::mem::discriminant(page),
             self.chosen.clone().filter(|_| about),
@@ -878,12 +876,9 @@ impl App {
             operation::snap_to(PAGE, scrollable::RelativeOffset::START)
         };
         let focus = match self.page {
-            Page::Pantry
-            | Page::Import
-            | Page::Create
-            | Page::New
-            | Page::Update
-            | Page::Password(_) => operation::focus(FIELD),
+            Page::Pantry | Page::Import | Page::New | Page::Update | Page::Password(_) => {
+                operation::focus(FIELD)
+            }
             _ => Task::none(),
         };
         Task::batch([tasks, scroll.chain(focus)])
@@ -1097,22 +1092,8 @@ impl App {
         if text.is_empty() {
             return Vec::new();
         }
-        match self.page {
-            Page::Create => self.ask(
-                "Copying your files",
-                Job::Create {
-                    name: text,
-                    compositor,
-                },
-            ),
-            _ => self.ask(
-                "Getting the files",
-                Job::Fetch {
-                    from: self.full(&text),
-                    compositor,
-                },
-            ),
-        }
+        let from = self.full(&text);
+        self.ask("Getting the files", Job::Fetch { from, compositor })
     }
 
     /// `~/x` typed by the user, as a full path.
@@ -1376,7 +1357,6 @@ impl App {
                 return out;
             }
             (Go::Import, _) => self.page = Page::Import,
-            (Go::Create, _) => self.page = Page::Create,
             (Go::New, _) => {
                 self.begin.copying = false;
                 return self.begin();
@@ -1449,7 +1429,7 @@ impl App {
 
     fn submit(&mut self) -> Vec<Effect> {
         match &self.page {
-            Page::Import | Page::Create => self.fetch(None),
+            Page::Import => self.fetch(None),
             Page::New => {
                 let name = self.field.trim().to_owned();
                 if name.is_empty() {
