@@ -7,6 +7,7 @@ summary = "Status bar for Wayland compositors, styled with CSS."
 homepage = "https://github.com/Alexays/Waybar"
 kind = "component"
 provides = ["bar"]
+display = "wayland"
 default-start = "session"
 notes = [
   "Workspace modules are named after the compositor: niri/workspaces, hyprland/workspaces, sway/workspaces.",

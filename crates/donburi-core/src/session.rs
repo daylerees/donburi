@@ -125,6 +125,8 @@ fn placement(env: &Env, paths: &Paths) -> Result<Placement> {
     let direct = place(compositor, "", true, &manifest.environment.files);
     wanted.extend(manifest.environment.files.iter().zip(direct));
     let mut commands = BTreeMap::new();
+    // Configs that a program reads from the usual place, wherever the package maps them.
+    let mut needed: Vec<String> = Vec::new();
     for (key, c) in manifest.components.iter().filter(|(_, c)| c.enabled) {
         let id = c.adapter.as_ref().unwrap_or(key);
         let adapter = adapters
@@ -135,7 +137,14 @@ fn placement(env: &Env, paths: &Paths) -> Result<Placement> {
         // A command of the author's own takes no extra arguments, so its config has to be linked.
         let direct = place(adapter, name, started && c.command.is_none(), &c.files);
         wanted.extend(c.files.iter().zip(direct));
-        if started && let Some(command) = command(env, c, adapter, name) {
+        let points = adapter
+            .direct
+            .as_ref()
+            .is_some_and(|d| !d.variables.is_empty() || (started && c.command.is_none()));
+        if !points && let Some(found) = find(env, adapter, name) {
+            needed.push(found.config.file.replace("{name}", name));
+        }
+        if started && let Some(command) = command(env, paths, c, adapter, name) {
             commands.insert(key.clone(), command);
         }
     }
@@ -143,8 +152,10 @@ fn placement(env: &Env, paths: &Paths) -> Result<Placement> {
 
     let mentioned = mentioned(env, paths, &wanted)?;
     for (f, direct) in wanted {
+        let covers =
+            |file: &String| *file == f.target || file.starts_with(&format!("{}/", f.target));
         if f.link
-            .unwrap_or(!direct || mentioned.contains(first(&f.target)))
+            .unwrap_or(!direct || mentioned.contains(first(&f.target)) || needed.iter().any(covers))
         {
             out.links.push(Link {
                 target: paths.resolve(&f.target)?,
@@ -155,12 +166,26 @@ fn placement(env: &Env, paths: &Paths) -> Result<Placement> {
     Ok(out)
 }
 
-fn command(env: &Env, c: &Component, adapter: &Adapter, name: &str) -> Option<Vec<String>> {
+fn command(
+    env: &Env,
+    paths: &Paths,
+    c: &Component,
+    adapter: &Adapter,
+    name: &str,
+) -> Option<Vec<String>> {
     if let Some(command) = &c.command {
-        return Some(command.clone());
+        return Some(command.iter().map(|w| find_files(env, paths, w)).collect());
     }
     let start = adapter.commands.start.as_ref()?;
-    let mut command: Vec<_> = start.iter().map(|w| w.replace("{name}", name)).collect();
+    let binaries = &adapter.detect.binaries;
+    let binary = binaries
+        .iter()
+        .find(|b| on_path(b).is_some())
+        .or(binaries.first())?;
+    let mut command: Vec<_> = start
+        .iter()
+        .map(|w| w.replace("{name}", name).replace("{binary}", binary))
+        .collect();
     if let Some(found) = find(env, adapter, name) {
         // Quickshell takes either a name or a path, never both.
         if adapter.direct.is_some() && start.iter().any(|w| w.contains("{name}")) {
@@ -169,6 +194,23 @@ fn command(env: &Env, c: &Component, adapter: &Adapter, name: &str) -> Option<Ve
         command.extend(found.arguments(adapter, name));
     }
     Some(command)
+}
+
+/// Replaces a target in one word of a command with where the file is.
+fn find_files(env: &Env, paths: &Paths, word: &str) -> String {
+    for base in ["{config}/", "{data}/", "{home}/"] {
+        if let Some(n) = word.find(base) {
+            let target = &word[n..];
+            let live = env.live(target);
+            let place = if live.exists() {
+                live
+            } else {
+                paths.resolve(target).unwrap_or(live)
+            };
+            return format!("{}{}", &word[..n], place.display());
+        }
+    }
+    word.to_owned()
 }
 
 /// The links a session of this environment needs.
@@ -255,7 +297,7 @@ fn compositor<'a>(adapters: &'a BTreeMap<String, Adapter>, id: &str) -> Result<&
 /// Finds a program on the `PATH`.
 pub(crate) fn on_path(program: &str) -> Option<PathBuf> {
     if program.contains('/') {
-        return Path::new(program).exists().then(|| program.into());
+        return Path::new(program).is_file().then(|| program.into());
     }
     std::env::split_paths(&std::env::var_os("PATH")?)
         .map(|dir| dir.join(program))

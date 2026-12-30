@@ -1,0 +1,40 @@
+format = 1
+
+[tool]
+id = "hyprpaper"
+name = "hyprpaper"
+summary = "Wallpaper program for Wayland compositors."
+homepage = "https://github.com/hyprwm/hyprpaper"
+kind = "component"
+provides = ["wallpaper"]
+display = "wayland"
+default-start = "session"
+notes = [
+  "0.8 changed the wallpaper syntax. Set versions if you use one or the other.",
+  "Its config is in the hypr folder, which it shares with Hyprland and its other tools. Map that folder once.",
+]
+
+[detect]
+binaries = ["hyprpaper"]
+version = ["hyprpaper", "--version"]
+
+[[config]]
+file = "{config}/hypr/hyprpaper.conf"
+language = "hyprlang"
+include = "source = {path}"
+
+[direct]
+arguments = ["--config", "{config-file}"]
+
+[commands]
+start = ["hyprpaper"]
+
+[activation]
+systemd-units = ["hyprpaper.service"]
+
+[packages]
+arch = ["hyprpaper"]
+debian = ["hyprpaper"]
+ubuntu = ["hyprpaper"]
+opensuse = ["hyprpaper"]
+nix = ["hyprpaper"]

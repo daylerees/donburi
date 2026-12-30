@@ -1,0 +1,33 @@
+format = 1
+
+[tool]
+id = "vicinae"
+name = "Vicinae"
+summary = "Launcher with extensions, clipboard history and more."
+homepage = "https://docs.vicinae.com"
+kind = "component"
+provides = ["launcher"]
+display = "wayland"
+default-start = "session"
+notes = [
+  "The server runs with the session. Bind a key to `vicinae toggle` to open it.",
+  "It also keeps clipboard history. Add \"clipboard\" to provides if the desktop relies on that.",
+]
+
+[detect]
+binaries = ["vicinae"]
+version = ["vicinae", "--version"]
+
+[[config]]
+file = "{config}/vicinae/settings.json"
+language = "jsonc"
+
+[direct]
+arguments = ["--config", "{config-file}"]
+
+[commands]
+start = ["vicinae", "server"]
+
+[packages]
+aur = ["vicinae"]
+nix = ["vicinae"]

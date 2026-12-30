@@ -1,0 +1,42 @@
+format = 1
+
+[tool]
+id = "ags"
+name = "AGS"
+summary = "Runs desktop shells written in TypeScript with Astal."
+homepage = "https://aylur.github.io/ags/"
+kind = "component"
+display = "wayland"
+default-start = "session"
+notes = [
+  "Always set provides in donburi.toml. Its jobs depend on the code.",
+  "2.0 was a rewrite: version 1 configs (config.js) do not run on it, and Donburi cannot start version 1.",
+]
+
+[detect]
+binaries = ["ags"]
+version = ["ags", "--version"]
+
+[[config]]
+file = "{config}/ags/app.tsx"
+language = "tsx"
+versions = ">=2"
+
+[[config]]
+file = "{config}/ags/app.ts"
+language = "typescript"
+versions = ">=2"
+
+[[config]]
+file = "{config}/ags/config.js"
+language = "javascript"
+versions = "<2"
+
+[direct]
+arguments = ["--directory", "{config-dir}"]
+
+[commands]
+start = ["ags", "run"]
+
+[packages]
+aur = ["aylurs-gtk-shell"]

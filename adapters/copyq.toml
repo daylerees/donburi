@@ -1,0 +1,37 @@
+format = 1
+
+[tool]
+id = "copyq"
+name = "CopyQ"
+summary = "Clipboard manager with its own window."
+homepage = "https://hluk.github.io/CopyQ/"
+kind = "component"
+provides = ["clipboard"]
+default-start = "session"
+notes = [
+  "The same folder can hold saved clipboard tabs. Ship only copyq.conf and themes.",
+]
+
+[detect]
+binaries = ["copyq"]
+version = ["copyq", "--version"]
+
+[[config]]
+file = "{config}/copyq/copyq.conf"
+language = "ini"
+
+[commands]
+start = ["copyq"]
+
+[private]
+files = ["{data}/copyq"]
+
+[packages]
+arch = ["copyq"]
+debian = ["copyq"]
+ubuntu = ["copyq"]
+fedora = ["copyq"]
+void = ["CopyQ"]
+gentoo = ["x11-misc/copyq"]
+nix = ["copyq"]
+alpine = ["copyq"]

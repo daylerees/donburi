@@ -1,0 +1,28 @@
+format = 1
+
+[tool]
+id = "polkit-gnome"
+name = "polkit-gnome"
+summary = "Asks for the password when an app needs admin rights."
+homepage = "https://gitlab.gnome.org/Archive/policykit-gnome"
+kind = "component"
+provides = ["polkit-agent"]
+default-start = "session"
+notes = [
+  "No longer developed. hyprpolkitagent and lxqt-policykit are.",
+]
+
+[detect]
+binaries = ["/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1", "/usr/lib/policykit-1-gnome/polkit-gnome-authentication-agent-1", "/usr/libexec/polkit-gnome-authentication-agent-1"]
+
+[commands]
+start = ["{binary}"]
+
+[packages]
+arch = ["polkit-gnome"]
+ubuntu = ["policykit-1-gnome"]
+opensuse = ["polkit-gnome"]
+void = ["polkit-gnome"]
+gentoo = ["gnome-extra/polkit-gnome"]
+nix = ["polkit_gnome"]
+alpine = ["polkit-gnome"]

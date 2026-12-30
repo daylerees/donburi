@@ -1,0 +1,39 @@
+format = 1
+
+[tool]
+id = "ghostty"
+name = "Ghostty"
+summary = "Fast terminal emulator with native windows."
+homepage = "https://ghostty.org"
+kind = "component"
+provides = ["terminal"]
+default-start = "on-demand"
+notes = [
+  "Use theme = <name> with a name from `ghostty +list-themes`, or a file in the themes folder beside the config.",
+]
+
+[detect]
+binaries = ["ghostty"]
+version = ["ghostty", "--version"]
+
+[[config]]
+file = "{config}/ghostty/config"
+language = "ghostty"
+include = "config-file = {path}"
+
+[commands]
+start = ["ghostty"]
+check = ["ghostty", "+validate-config", "--config-file={config-file}"]
+
+[activation]
+systemd-units = ["app-com.mitchellh.ghostty.service"]
+dbus-names = ["com.mitchellh.ghostty"]
+
+[packages]
+arch = ["ghostty"]
+ubuntu = ["ghostty"]
+opensuse = ["ghostty"]
+void = ["ghostty"]
+gentoo = ["gui-terms/ghostty"]
+nix = ["ghostty"]
+alpine = ["ghostty"]

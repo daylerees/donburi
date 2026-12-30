@@ -1,0 +1,39 @@
+format = 1
+
+[tool]
+id = "fnott"
+name = "fnott"
+summary = "Keyboard-driven notification daemon for wlroots compositors."
+homepage = "https://codeberg.org/dnkl/fnott"
+kind = "component"
+provides = ["notifications"]
+display = "wayland"
+default-start = "session"
+
+[detect]
+binaries = ["fnott"]
+version = ["fnott", "--version"]
+
+[[config]]
+file = "{config}/fnott/fnott.ini"
+language = "ini"
+include = "include={path}"
+
+[direct]
+arguments = ["--config", "{config-file}"]
+
+[commands]
+start = ["fnott"]
+
+[activation]
+dbus-names = ["org.freedesktop.Notifications"]
+systemd-units = ["fnott.service"]
+
+[packages]
+arch = ["fnott"]
+debian = ["fnott"]
+ubuntu = ["fnott"]
+opensuse = ["fnott"]
+void = ["fnott"]
+nix = ["fnott"]
+alpine = ["fnott"]

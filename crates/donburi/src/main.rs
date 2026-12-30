@@ -376,9 +376,14 @@ fn manage(command: Command) -> Result<String, Error> {
                 missing
             };
             format!(
-                "{missing}{}{}{}",
+                "{missing}{}{}{}{}",
                 list("Also needed", &lines(&needs.unknown)),
                 list("To install, run", &commands),
+                if distro == donburi_core::common::Distro::Alpine && !commands.is_empty() {
+                    "If apk cannot find one, it may be only in Alpine's edge/testing repository\n"
+                } else {
+                    ""
+                },
                 list(
                     "Donburi does not know what these need, so check them yourself",
                     &needs.others

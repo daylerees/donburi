@@ -1,0 +1,29 @@
+format = 1
+
+[tool]
+id = "swaybg"
+name = "swaybg"
+summary = "Shows one picture or colour as the wallpaper."
+homepage = "https://github.com/swaywm/swaybg"
+kind = "component"
+provides = ["wallpaper"]
+display = "wayland"
+default-start = "on-demand"
+notes = [
+  "It has no config file. Set start = \"session\" and give the picture in the command: command = [\"swaybg\", \"-m\", \"fill\", \"-i\", \"{data}/backgrounds/forest.jpg\"], with a file map that has that target.",
+]
+
+[detect]
+binaries = ["swaybg"]
+version = ["swaybg", "--version"]
+
+[packages]
+arch = ["swaybg"]
+debian = ["swaybg"]
+ubuntu = ["swaybg"]
+fedora = ["swaybg"]
+opensuse = ["swaybg"]
+void = ["swaybg"]
+gentoo = ["gui-apps/swaybg"]
+nix = ["swaybg"]
+alpine = ["swaybg"]

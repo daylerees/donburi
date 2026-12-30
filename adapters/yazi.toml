@@ -1,0 +1,33 @@
+format = 1
+
+[tool]
+id = "yazi"
+name = "Yazi"
+summary = "File manager for the terminal."
+homepage = "https://yazi-rs.github.io"
+kind = "component"
+default-start = "on-demand"
+notes = [
+  "Colours go in theme.toml, or in a flavor.",
+]
+
+[detect]
+binaries = ["yazi"]
+version = ["yazi", "--version"]
+
+[[config]]
+file = "{config}/yazi/yazi.toml"
+language = "toml"
+
+[[config]]
+file = "{config}/yazi/theme.toml"
+language = "toml"
+
+[direct]
+variables = { YAZI_CONFIG_HOME = "{config-dir}" }
+
+[commands]
+start = ["yazi"]
+
+[packages]
+arch = ["yazi"]

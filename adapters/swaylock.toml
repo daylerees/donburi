@@ -1,0 +1,40 @@
+format = 1
+
+[tool]
+id = "swaylock"
+name = "swaylock"
+summary = "Simple screen locker for Wayland."
+homepage = "https://github.com/swaywm/swaylock"
+kind = "component"
+provides = ["lock"]
+display = "wayland"
+default-start = "on-demand"
+notes = [
+  "Options are the long command options without the dashes, one per line, such as color=1b211d.",
+  "Effects such as blur need the swaylock-effects fork.",
+]
+
+[detect]
+binaries = ["swaylock"]
+version = ["swaylock", "--version"]
+
+[[config]]
+file = "{config}/swaylock/config"
+language = "ini"
+
+[direct]
+arguments = ["--config", "{config-file}"]
+
+[commands]
+start = ["swaylock"]
+
+[packages]
+arch = ["swaylock"]
+debian = ["swaylock"]
+ubuntu = ["swaylock"]
+fedora = ["swaylock"]
+opensuse = ["swaylock"]
+void = ["swaylock"]
+gentoo = ["gui-apps/swaylock"]
+nix = ["swaylock"]
+alpine = ["swaylock"]

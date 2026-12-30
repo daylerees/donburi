@@ -1,0 +1,38 @@
+format = 1
+
+[tool]
+id = "swayosd"
+name = "SwayOSD"
+summary = "Shows volume, brightness and caps lock changes on screen."
+homepage = "https://github.com/ErikReider/SwayOSD"
+kind = "component"
+provides = ["osd"]
+display = "wayland"
+default-start = "session"
+notes = [
+  "Bind the media keys to swayosd-client, such as `swayosd-client --output-volume raise`.",
+]
+
+[detect]
+binaries = ["swayosd-server"]
+version = ["swayosd-server", "--version"]
+
+[[config]]
+file = "{config}/swayosd/config.toml"
+language = "toml"
+
+[direct]
+arguments = ["--config", "{config-file}"]
+optional = [
+  { file = "style.css", arguments = ["--style", "{config-dir}/style.css"] },
+]
+
+[commands]
+start = ["swayosd-server"]
+
+[packages]
+arch = ["swayosd"]
+debian = ["swayosd"]
+ubuntu = ["swayosd"]
+void = ["SwayOSD"]
+nix = ["swayosd"]

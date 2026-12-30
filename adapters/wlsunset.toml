@@ -1,0 +1,28 @@
+format = 1
+
+[tool]
+id = "wlsunset"
+name = "wlsunset"
+summary = "Warms the screen colours at night, for Wayland."
+homepage = "https://sr.ht/~kennylevinsen/wlsunset/"
+kind = "component"
+provides = ["night-light"]
+display = "wayland"
+default-start = "on-demand"
+notes = [
+  "It has no config file. Set start = \"session\" and give fixed times, not a place: command = [\"wlsunset\", \"-S\", \"07:00\", \"-s\", \"20:00\"].",
+]
+
+[detect]
+binaries = ["wlsunset"]
+version = ["wlsunset", "-v"]
+
+[packages]
+arch = ["wlsunset"]
+debian = ["wlsunset"]
+ubuntu = ["wlsunset"]
+fedora = ["wlsunset"]
+opensuse = ["wlsunset"]
+void = ["wlsunset"]
+nix = ["wlsunset"]
+alpine = ["wlsunset"]

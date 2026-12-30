@@ -1,0 +1,27 @@
+format = 1
+
+[tool]
+id = "lxqt-policykit"
+name = "LXQt PolicyKit"
+summary = "Asks for the password when an app needs admin rights."
+homepage = "https://github.com/lxqt/lxqt-policykit"
+kind = "component"
+provides = ["polkit-agent"]
+default-start = "session"
+
+[detect]
+binaries = ["lxqt-policykit-agent"]
+
+[commands]
+start = ["lxqt-policykit-agent"]
+
+[packages]
+arch = ["lxqt-policykit"]
+debian = ["lxqt-policykit"]
+ubuntu = ["lxqt-policykit"]
+fedora = ["lxqt-policykit"]
+opensuse = ["lxqt-policykit"]
+void = ["lxqt-policykit"]
+gentoo = ["lxqt-base/lxqt-policykit"]
+nix = ["lxqt.lxqt-policykit"]
+alpine = ["lxqt-policykit"]

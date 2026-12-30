@@ -1,0 +1,38 @@
+format = 1
+
+[tool]
+id = "wezterm"
+name = "WezTerm"
+summary = "Terminal emulator configured in Lua."
+homepage = "https://wezterm.org"
+kind = "component"
+provides = ["terminal"]
+default-start = "on-demand"
+notes = [
+  "The file must return a table, usually made with wezterm.config_builder().",
+  "A ~/.wezterm.lua in the home folder is another place it looks.",
+]
+
+[detect]
+binaries = ["wezterm"]
+version = ["wezterm", "--version"]
+
+[[config]]
+file = "{config}/wezterm/wezterm.lua"
+language = "lua"
+include = "dofile(\"{path}\")"
+
+[direct]
+variables = { WEZTERM_CONFIG_FILE = "{config-file}" }
+
+[commands]
+start = ["wezterm"]
+live-reload = true
+
+[packages]
+arch = ["wezterm"]
+opensuse = ["wezterm"]
+void = ["wezterm"]
+gentoo = ["x11-terms/wezterm"]
+nix = ["wezterm"]
+alpine = ["wezterm"]

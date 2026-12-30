@@ -1,0 +1,37 @@
+format = 1
+
+[tool]
+id = "eww"
+name = "eww"
+summary = "Builds bars and widgets from its own language, yuck."
+homepage = "https://elkowar.github.io/eww/"
+kind = "component"
+default-start = "session"
+notes = [
+  "Always set provides in donburi.toml. Its jobs depend on the config.",
+  "The daemon shows nothing until windows are opened with `eww open <window>`.",
+  "Styles go in eww.scss or eww.css beside eww.yuck.",
+]
+
+[detect]
+binaries = ["eww"]
+version = ["eww", "--version"]
+
+[[config]]
+file = "{config}/eww/eww.yuck"
+language = "yuck"
+include = "(include \"{path}\")"
+
+[direct]
+arguments = ["--config", "{config-dir}"]
+
+[commands]
+start = ["eww", "daemon", "--no-daemonize"]
+reload = ["eww", "reload"]
+
+[packages]
+aur = ["eww"]
+opensuse = ["eww"]
+void = ["eww"]
+nix = ["eww"]
+alpine = ["eww"]

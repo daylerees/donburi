@@ -1,0 +1,25 @@
+format = 1
+
+[tool]
+id = "mpvpaper"
+name = "mpvpaper"
+summary = "Plays a video as the wallpaper."
+homepage = "https://github.com/GhostNaN/mpvpaper"
+kind = "component"
+provides = ["wallpaper"]
+display = "wayland"
+default-start = "on-demand"
+notes = [
+  "It has no config file. Set start = \"session\" and give the video in the command: command = [\"mpvpaper\", \"-o\", \"no-audio loop\", \"ALL\", \"{data}/backgrounds/rain.mp4\"], with a file map that has that target.",
+  "Videos use battery and make packages large.",
+]
+
+[detect]
+binaries = ["mpvpaper"]
+
+[packages]
+aur = ["mpvpaper"]
+opensuse = ["mpvpaper"]
+void = ["mpvpaper"]
+nix = ["mpvpaper"]
+alpine = ["mpvpaper"]

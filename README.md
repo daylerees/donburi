@@ -65,6 +65,8 @@ read the list, and look at your pictures.
 ```sh
 cargo test           # includes crashes at every step, and hostile archives and repositories
 tests/sessions/run   # real Sway, niri and Hyprland in Docker; needs a GPU render node
+tests/programs/run   # starts known programs the way their adapters say, in the same way
+tests/packages/run   # asks seven distributions whether the package names exist
 ```
 
 - [Building a package](docs/AUTHORING.md)

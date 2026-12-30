@@ -1,0 +1,30 @@
+format = 1
+
+[tool]
+id = "awww"
+name = "awww"
+summary = "Wallpaper daemon with animated changes. Was called swww."
+homepage = "https://codeberg.org/LGFae/awww"
+kind = "component"
+provides = ["wallpaper"]
+display = "wayland"
+default-start = "session"
+notes = [
+  "It has no config file. Set the picture with `awww img <file>`, for example from a keybind or script.",
+  "It remembers the last picture, so a new user sees nothing until one is set.",
+  "Older rices call it swww and swww-daemon.",
+]
+
+[detect]
+binaries = ["awww-daemon", "swww-daemon"]
+version = ["awww-daemon", "--version"]
+
+[commands]
+start = ["{binary}"]
+
+[packages]
+arch = ["awww"]
+opensuse = ["awww"]
+void = ["awww"]
+nix = ["awww"]
+alpine = ["awww"]

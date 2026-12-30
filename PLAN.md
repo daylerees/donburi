@@ -28,7 +28,7 @@ library sits under a CLI and an iced GUI.
 
 1. **Formats and core**
    - [x] Package and adapter formats, checker, generated docs and schemas
-   - [x] First twelve adapters
+   - [x] 56 adapters
    - [x] Storage, linking, backup, rollback, recovery after a crash
    - [x] Turning components on and off
 2. **Sessions**
@@ -44,10 +44,11 @@ library sits under a CLI and an iced GUI.
    - [x] Privacy search and review before export, review before import
    - [x] Install commands per distribution
    - [ ] Updating an imported package while keeping the user's edits
-   - [ ] Containers that check package names on each distribution
+   - [x] Containers that check package names on seven distributions
+   - [ ] The same for Gentoo, Nix and the AUR
 4. **More sessions**: Umbriel, i3 on a real X server
 5. **GUI** in iced
-6. **More adapters**, then window managers built from source
+6. **More adapters**, mainly compositors, then window managers built from source
 7. **Full desktops** (Plasma, GNOME, COSMIC, Xfce), system-wide parts, Nix
 8. **Marketplace**: public index, publishing, signatures, reports and takedowns
 

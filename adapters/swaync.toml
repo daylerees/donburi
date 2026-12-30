@@ -1,0 +1,47 @@
+format = 1
+
+[tool]
+id = "swaync"
+name = "SwayNotificationCenter"
+summary = "Notification daemon with a control centre, for Wayland."
+homepage = "https://github.com/ErikReider/SwayNotificationCenter"
+kind = "component"
+provides = ["notifications"]
+display = "wayland"
+default-start = "session"
+notes = [
+  "Open the control centre with `swaync-client -t`.",
+  "Start config.json from the packaged /etc/xdg/swaync/config.json.",
+]
+
+[detect]
+binaries = ["swaync"]
+version = ["swaync", "--version"]
+
+[[config]]
+file = "{config}/swaync/config.json"
+language = "json"
+
+[direct]
+arguments = ["--config", "{config-file}"]
+optional = [
+  { file = "style.css", arguments = ["--style", "{config-dir}/style.css"] },
+]
+
+[commands]
+start = ["swaync"]
+reload = ["swaync-client", "--reload-config", "--reload-css"]
+
+[activation]
+dbus-names = ["org.freedesktop.Notifications"]
+systemd-units = ["swaync.service"]
+
+[packages]
+arch = ["swaync"]
+debian = ["sway-notification-center"]
+ubuntu = ["sway-notification-center"]
+fedora = ["SwayNotificationCenter"]
+opensuse = ["SwayNotificationCenter"]
+void = ["SwayNotificationCenter"]
+nix = ["swaynotificationcenter"]
+alpine = ["swaync"]

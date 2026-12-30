@@ -1,0 +1,42 @@
+format = 1
+
+[tool]
+id = "hypridle"
+name = "hypridle"
+summary = "Runs commands after a period without input."
+homepage = "https://github.com/hyprwm/hypridle"
+kind = "component"
+provides = ["idle"]
+display = "wayland"
+default-start = "session"
+notes = [
+  "It exits if the config has no listener block.",
+  "Its config is in the hypr folder, which it shares with Hyprland and its other tools. Map that folder once.",
+  "Works on any compositor with ext-idle-notify, not only Hyprland.",
+]
+
+[detect]
+binaries = ["hypridle"]
+version = ["hypridle", "--version"]
+
+[[config]]
+file = "{config}/hypr/hypridle.conf"
+language = "hyprlang"
+include = "source = {path}"
+
+[direct]
+arguments = ["--config", "{config-file}"]
+
+[commands]
+start = ["hypridle"]
+
+[activation]
+systemd-units = ["hypridle.service"]
+
+[packages]
+arch = ["hypridle"]
+debian = ["hypridle"]
+ubuntu = ["hypridle"]
+opensuse = ["hypridle"]
+nix = ["hypridle"]
+alpine = ["hypridle"]

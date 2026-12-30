@@ -1,0 +1,38 @@
+format = 1
+
+[tool]
+id = "wob"
+name = "wob"
+summary = "Shows a bar for volume or brightness, fed by scripts."
+homepage = "https://github.com/francma/wob"
+kind = "component"
+provides = ["osd"]
+display = "wayland"
+default-start = "on-demand"
+notes = [
+  "It reads numbers from its input, so a script has to start it with a pipe: tail -f $XDG_RUNTIME_DIR/wob.sock | wob",
+]
+
+[detect]
+binaries = ["wob"]
+version = ["wob", "--version"]
+
+[[config]]
+file = "{config}/wob/wob.ini"
+language = "ini"
+
+[direct]
+arguments = ["--config", "{config-file}"]
+
+[activation]
+systemd-units = ["wob.service", "wob.socket"]
+
+[packages]
+arch = ["wob"]
+debian = ["wob"]
+ubuntu = ["wob"]
+fedora = ["wob"]
+opensuse = ["wob"]
+void = ["wob"]
+nix = ["wob"]
+alpine = ["wob"]

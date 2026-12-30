@@ -1,0 +1,37 @@
+format = 1
+
+[tool]
+id = "tofi"
+name = "tofi"
+summary = "Small, fast launcher and menu for Wayland."
+homepage = "https://github.com/philj56/tofi"
+kind = "component"
+provides = ["launcher"]
+display = "wayland"
+default-start = "on-demand"
+notes = [
+  "`tofi-drun` prints the chosen command. Add --drun-launch=true to start it.",
+]
+
+[detect]
+binaries = ["tofi"]
+
+[[config]]
+file = "{config}/tofi/config"
+language = "ini"
+include = "include = {path}"
+
+[direct]
+arguments = ["--config", "{config-file}"]
+
+[commands]
+start = ["tofi-drun", "--drun-launch=true"]
+
+[packages]
+aur = ["tofi"]
+debian = ["tofi"]
+ubuntu = ["tofi"]
+opensuse = ["tofi"]
+void = ["tofi"]
+nix = ["tofi"]
+alpine = ["tofi"]

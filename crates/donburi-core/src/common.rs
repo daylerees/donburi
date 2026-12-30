@@ -38,6 +38,11 @@ pub enum Role {
     NightLight,
     /// Generates colours for other programs, usually from the wallpaper. One per environment.
     Colors,
+    /// Shows a menu for logging out, restarting and shutting down. An environment may have several.
+    Logout,
+    /// Adds shadows, transparency and blur to window managers that lack them, mainly on X11. One
+    /// per environment.
+    Effects,
     /// A terminal emulator. An environment may have several.
     Terminal,
     /// Desktop widgets that fit no other role. An environment may have several.
@@ -49,7 +54,7 @@ impl Role {
     pub fn is_exclusive(self) -> bool {
         !matches!(
             self,
-            Role::Bar | Role::Dock | Role::Terminal | Role::Widgets
+            Role::Bar | Role::Dock | Role::Logout | Role::Terminal | Role::Widgets
         )
     }
 }

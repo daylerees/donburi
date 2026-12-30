@@ -1,0 +1,41 @@
+format = 1
+
+[tool]
+id = "polybar"
+name = "Polybar"
+summary = "Status bar for X11."
+homepage = "https://polybar.github.io"
+kind = "component"
+provides = ["bar"]
+display = "x11"
+default-start = "session"
+notes = [
+  "X11 only.",
+  "With more than one bar in the config, name one in the command: command = [\"polybar\", \"main\"].",
+]
+
+[detect]
+binaries = ["polybar"]
+version = ["polybar", "--version"]
+
+[[config]]
+file = "{config}/polybar/config.ini"
+language = "ini"
+include = "include-file = {path}"
+
+[direct]
+arguments = ["--config", "{config-file}"]
+
+[commands]
+start = ["polybar", "--reload"]
+
+[packages]
+arch = ["polybar"]
+debian = ["polybar"]
+ubuntu = ["polybar"]
+fedora = ["polybar"]
+opensuse = ["polybar"]
+void = ["polybar"]
+gentoo = ["x11-misc/polybar"]
+nix = ["polybar"]
+alpine = ["polybar"]

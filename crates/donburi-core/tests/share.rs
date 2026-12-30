@@ -480,3 +480,73 @@ fn starting_a_program_twice_is_noticed() {
         review.warnings[0].contains("files/sway/config:2") && review.warnings[0].contains("mako")
     );
 }
+
+#[test]
+fn tools_that_share_a_folder_and_lone_files_are_converted() {
+    let home = Home::new("shared");
+    home.write(
+        "d/.config/hypr/hyprland.lua",
+        "hl.exec_cmd(\"hypridle\")\nhl.bind(\"L\", hl.dsp.exec_cmd(\"hyprlock\"))\n",
+    );
+    home.write("d/.config/hypr/hypridle.conf", "");
+    home.write("d/.config/hypr/hyprlock.conf", "");
+    home.write("d/.config/starship.toml", "");
+    home.write("d/other/starship.toml", "");
+    home.write("d/.config/secret/file", "x");
+    let from = home.0.join("d").to_str().unwrap().to_owned();
+    let package = home.open(&from, Options::default()).unwrap();
+    let text = read(package.dir.join("donburi.toml"));
+    assert_eq!(text.matches("{config}/hypr\"").count(), 1, "{text}");
+    assert!(
+        text.contains("[components.hypridle]\nstart = \"compositor\"")
+            && text.contains("[components.hyprlock]\n")
+    );
+    assert!(
+        text.contains("target = \"{config}/starship.toml\""),
+        "{text}"
+    );
+    assert!(!package.dir.join("files/secret").exists());
+
+    // The same without Hyprland: the folder is shared by two components.
+    home.write(
+        "e/.config/niri/config.kdl",
+        "spawn-at-startup \"hypridle\"\nbinds { Mod+L { spawn \"hyprlock\"; } }\n",
+    );
+    home.write("e/.config/hypr/hypridle.conf", "");
+    home.write("e/.config/hypr/hyprlock.conf", "");
+    let from = home.0.join("e").to_str().unwrap().to_owned();
+    let text = read(
+        home.open(&from, Options::default())
+            .unwrap()
+            .dir
+            .join("donburi.toml"),
+    );
+    assert_eq!(text.matches("{config}/hypr\"").count(), 1, "{text}");
+}
+
+#[test]
+fn two_started_programs_with_one_job_are_converted() {
+    let home = Home::new("same-job");
+    home.write(
+        "d/.config/hypr/hyprland.conf",
+        "exec-once = awww-daemon\nexec-once = hyprpaper\nexec-once = ~/.config/hypr/go.sh\n",
+    );
+    home.write(
+        "d/.config/hypr/go.sh",
+        "# never start dunst here\nwaybar &\n",
+    );
+    let from = home.0.join("d").to_str().unwrap().to_owned();
+    let package = home.open(&from, Options::default()).unwrap();
+    let text = read(package.dir.join("donburi.toml"));
+    let wallpapers = ["awww", "hyprpaper"].map(|n| text.contains(&format!("[components.{n}]")));
+    assert_eq!(wallpapers.iter().filter(|w| **w).count(), 1, "{text}");
+    assert!(text.contains("[components.waybar]") && !text.contains("[components.dunst]"));
+    assert!(
+        package
+            .notes
+            .iter()
+            .any(|n| n.contains("also does wallpaper")),
+        "{:?}",
+        package.notes
+    );
+}

@@ -1,0 +1,35 @@
+format = 1
+
+[tool]
+id = "btop"
+name = "btop"
+summary = "System monitor for the terminal."
+homepage = "https://github.com/aristocratos/btop"
+kind = "component"
+default-start = "on-demand"
+notes = [
+  "It rewrites btop.conf when it closes.",
+  "Themes go in the themes folder beside the config. Set color_theme to the name without .theme.",
+]
+
+[detect]
+binaries = ["btop"]
+version = ["btop", "--version"]
+
+[[config]]
+file = "{config}/btop/btop.conf"
+language = "ini"
+
+[commands]
+start = ["btop"]
+
+[packages]
+arch = ["btop"]
+debian = ["btop"]
+ubuntu = ["btop"]
+fedora = ["btop"]
+opensuse = ["btop"]
+void = ["btop"]
+gentoo = ["sys-process/btop"]
+nix = ["btop"]
+alpine = ["btop"]

@@ -1,0 +1,38 @@
+format = 1
+
+[tool]
+id = "gtklock"
+name = "gtklock"
+summary = "Screen locker for Wayland styled with GTK CSS."
+homepage = "https://github.com/jovanlanik/gtklock"
+kind = "component"
+provides = ["lock"]
+display = "wayland"
+default-start = "on-demand"
+
+[detect]
+binaries = ["gtklock"]
+version = ["gtklock", "--version"]
+
+[[config]]
+file = "{config}/gtklock/config.ini"
+language = "ini"
+
+[direct]
+arguments = ["--config", "{config-file}"]
+optional = [
+  { file = "style.css", arguments = ["--style", "{config-dir}/style.css"] },
+]
+
+[commands]
+start = ["gtklock"]
+
+[packages]
+arch = ["gtklock"]
+debian = ["gtklock"]
+ubuntu = ["gtklock"]
+fedora = ["gtklock"]
+opensuse = ["gtklock"]
+void = ["gtklock"]
+nix = ["gtklock"]
+alpine = ["gtklock"]

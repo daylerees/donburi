@@ -1,0 +1,38 @@
+format = 1
+
+[tool]
+id = "rofi"
+name = "Rofi"
+summary = "App launcher, window switcher and menu for X11 and Wayland."
+homepage = "https://github.com/davatorium/rofi"
+kind = "component"
+provides = ["launcher"]
+default-start = "on-demand"
+notes = [
+  "It opens when run, so bind a key to `rofi -show drun`.",
+  "2.0 and later run on Wayland by themselves. Older versions need the separate rofi-wayland build.",
+  "Themes are .rasi files loaded with @theme \"name\" or @theme \"path\".",
+]
+
+[detect]
+binaries = ["rofi"]
+version = ["rofi", "-version"]
+
+[[config]]
+file = "{config}/rofi/config.rasi"
+language = "rasi"
+include = "@import \"{path}\""
+
+[commands]
+start = ["rofi", "-show", "drun"]
+
+[packages]
+arch = ["rofi"]
+debian = ["rofi"]
+ubuntu = ["rofi"]
+fedora = ["rofi"]
+opensuse = ["rofi"]
+void = ["rofi"]
+gentoo = ["x11-misc/rofi"]
+nix = ["rofi"]
+alpine = ["rofi"]

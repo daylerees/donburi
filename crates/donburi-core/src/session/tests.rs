@@ -179,3 +179,31 @@ fn login_entries_are_one_line_per_key() {
         ["Exec=/usr/bin/donburi session t/t"]
     );
 }
+
+#[test]
+fn a_shared_folder_is_linked_for_the_program_that_needs_it() {
+    let rest = "[components.hyprlock]\n[components.hypridle]\n[[files]]\nsource = \"hypr\"\ntarget = \"{config}/hypr\"\nlink = false\n";
+    let files = [("hypr/hyprlock.conf", ""), ("hypr/hypridle.conf", "")];
+    let (home, env) = Home::new(&rest.replace("link = false\n", ""), &files);
+    assert_eq!(home.linked(&env), ["hypr"]);
+    let p = placement(&env, &home.1.paths).unwrap();
+    assert!(p.commands["hypridle"][2].ends_with("live/config/hypr/hypridle.conf"));
+    // Inside the compositor's own folder, which is otherwise not linked.
+    let (home, env) = Home::new(
+        "[components.starship]\n[components.swaylock]\n",
+        &[("niri/x", "")],
+    );
+    assert!(home.linked(&env).is_empty());
+}
+
+#[test]
+fn commands_can_name_files_from_the_package() {
+    let rest = "[components.swaybg]\nstart = \"session\"\ncommand = [\"swaybg\", \"-i\", \"{data}/backgrounds/a.jpg\", \"--x={config}/none\"]\n[[files]]\nsource = \"walls\"\ntarget = \"{data}/backgrounds\"\nlink = false\n";
+    let (home, env) = Home::new(rest, &[("walls/a.jpg", "")]);
+    let command = &placement(&env, &home.1.paths).unwrap().commands["swaybg"];
+    assert_eq!(
+        command[2],
+        env.live("{data}/backgrounds/a.jpg").to_string_lossy()
+    );
+    assert_eq!(command[3], format!("--x={}/.config/none", home.0.display()));
+}

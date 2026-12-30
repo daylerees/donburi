@@ -1,0 +1,32 @@
+format = 1
+
+[tool]
+id = "hyprpolkitagent"
+name = "hyprpolkitagent"
+summary = "Asks for the password when an app needs admin rights."
+homepage = "https://github.com/hyprwm/hyprpolkitagent"
+kind = "component"
+provides = ["polkit-agent"]
+display = "wayland"
+default-start = "session"
+notes = [
+  "Works on any Wayland compositor.",
+]
+
+[detect]
+binaries = ["/usr/lib/hyprpolkitagent/hyprpolkitagent", "/usr/lib/hyprpolkitagent", "/usr/libexec/hyprpolkitagent"]
+
+[commands]
+start = ["{binary}"]
+
+[activation]
+systemd-units = ["hyprpolkitagent.service"]
+dbus-names = ["org.hyprland.hyprpolkitagent"]
+
+[packages]
+arch = ["hyprpolkitagent"]
+debian = ["hyprpolkitagent"]
+ubuntu = ["hyprpolkitagent"]
+opensuse = ["hyprpolkitagent"]
+nix = ["hyprpolkitagent"]
+alpine = ["hyprpolkitagent"]

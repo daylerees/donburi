@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Adapter",
-  "description": "An adapter teaches Donburi about one program: where its config lives, how to start, check and\nreload it, and what it is called on each distribution. No Rust is needed to add one.\n\nDonburi has adapters built in. A package can carry more as `adapters/<id>.toml`. Unknown keys\nare errors. Leave out anything you have not confirmed in the program's documentation.\n\nCommands are lists of arguments run without a shell. They may contain `{config-file}` (full\npath of the main config file), `{config-dir}` (its folder) and `{name}` (the component's\n`config` value).",
+  "description": "An adapter teaches Donburi about one program: where its config lives, how to start, check and\nreload it, and what it is called on each distribution. No Rust is needed to add one.\n\nDonburi has adapters built in. A package can carry more as `adapters/<id>.toml`. Unknown keys\nare errors. Leave out anything you have not confirmed in the program's documentation.\n\nCommands are lists of arguments run without a shell. They may contain `{config-file}` (full\npath of the main config file), `{config-dir}` (its folder), `{name}` (the component's `config`\nvalue) and `{binary}` (the first of `detect.binaries` that is installed).",
   "type": "object",
   "properties": {
     "format": {
@@ -137,6 +137,17 @@
           },
           "default": []
         },
+        "display": {
+          "description": "Display system it needs, if it only works on one.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Display"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "default-start": {
           "description": "How it starts unless a package says otherwise. Not used for compositors.",
           "anyOf": [
@@ -245,6 +256,16 @@
           "const": "colors"
         },
         {
+          "description": "Shows a menu for logging out, restarting and shutting down. An environment may have several.",
+          "type": "string",
+          "const": "logout"
+        },
+        {
+          "description": "Adds shadows, transparency and blur to window managers that lack them, mainly on X11. One\nper environment.",
+          "type": "string",
+          "const": "effects"
+        },
+        {
           "description": "A terminal emulator. An environment may have several.",
           "type": "string",
           "const": "terminal"
@@ -253,6 +274,21 @@
           "description": "Desktop widgets that fit no other role. An environment may have several.",
           "type": "string",
           "const": "widgets"
+        }
+      ]
+    },
+    "Display": {
+      "description": "Display system.",
+      "oneOf": [
+        {
+          "description": "A Wayland compositor.",
+          "type": "string",
+          "const": "wayland"
+        },
+        {
+          "description": "An X11 window manager. An X server has to be started for it.",
+          "type": "string",
+          "const": "x11"
         }
       ]
     },
@@ -281,7 +317,7 @@
       "type": "object",
       "properties": {
         "binaries": {
-          "description": "Program names. It counts as installed if any of them is on the `PATH`.",
+          "description": "Program names, or full paths for programs outside the `PATH`. It counts as installed if any\nof them exists. List every distribution's path if they differ.",
           "type": "array",
           "items": {
             "type": "string"
@@ -338,21 +374,6 @@
         "display",
         "command",
         "desktop-name"
-      ]
-    },
-    "Display": {
-      "description": "Display system.",
-      "oneOf": [
-        {
-          "description": "A Wayland compositor.",
-          "type": "string",
-          "const": "wayland"
-        },
-        {
-          "description": "An X11 window manager. An X server has to be started for it.",
-          "type": "string",
-          "const": "x11"
-        }
       ]
     },
     "Config": {

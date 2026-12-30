@@ -1,0 +1,47 @@
+format = 1
+
+[tool]
+id = "noctalia"
+name = "Noctalia"
+summary = "Complete desktop shell for Wayland compositors."
+homepage = "https://noctalia.dev"
+kind = "component"
+provides = ["bar", "notifications", "launcher", "osd"]
+display = "wayland"
+default-start = "session"
+notes = [
+  "Version 5 reads TOML. The JSON files and QML of version 4 are ignored.",
+  "Every .toml file in the folder is read, in alphabetical order.",
+  "Changes made in its settings window are saved apart from the config and win over it. Copy what you want to share from `noctalia config export`.",
+  "It can also lock, set the wallpaper, dim when idle and warm colours. List those in provides if the config turns them on.",
+]
+
+[detect]
+binaries = ["noctalia"]
+version = ["noctalia", "--version"]
+
+[[config]]
+file = "{config}/noctalia/config.toml"
+language = "toml"
+
+[direct]
+variables = { NOCTALIA_CONFIG_HOME = "{config-dir}/..", NOCTALIA_STATE_HOME = "{config-dir}/../../state" }
+
+[commands]
+start = ["noctalia"]
+reload = ["noctalia", "msg", "config-reload"]
+check = ["noctalia", "config", "validate", "{config-file}"]
+
+[activation]
+dbus-names = ["org.freedesktop.Notifications"]
+
+[private]
+keys = ["location", "address", "latitude", "longitude"]
+
+[packages]
+arch = ["noctalia"]
+debian = ["noctalia"]
+fedora = ["noctalia"]
+opensuse = ["noctalia"]
+nix = ["noctalia"]
+alpine = ["noctalia"]

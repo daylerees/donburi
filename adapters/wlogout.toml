@@ -1,0 +1,42 @@
+format = 1
+
+[tool]
+id = "wlogout"
+name = "wlogout"
+summary = "Full-screen menu for logging out, locking and shutting down."
+homepage = "https://github.com/ArtsyMacaw/wlogout"
+kind = "component"
+provides = ["logout"]
+display = "wayland"
+default-start = "on-demand"
+notes = [
+  "layout is a row of JSON objects without a surrounding list.",
+  "For the log out button, use the compositor's own exit command, such as `niri msg action quit` or `swaymsg exit`.",
+]
+
+[detect]
+binaries = ["wlogout"]
+version = ["wlogout", "--version"]
+
+[[config]]
+file = "{config}/wlogout/layout"
+language = "json"
+
+[direct]
+arguments = ["--layout", "{config-file}"]
+optional = [
+  { file = "style.css", arguments = ["--css", "{config-dir}/style.css"] },
+]
+
+[commands]
+start = ["wlogout"]
+
+[packages]
+aur = ["wlogout"]
+debian = ["wlogout"]
+ubuntu = ["wlogout"]
+fedora = ["wlogout"]
+opensuse = ["wlogout"]
+void = ["wlogout"]
+nix = ["wlogout"]
+alpine = ["wlogout"]

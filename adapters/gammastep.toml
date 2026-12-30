@@ -1,0 +1,43 @@
+format = 1
+
+[tool]
+id = "gammastep"
+name = "Gammastep"
+summary = "Warms the screen colours at night."
+homepage = "https://gitlab.com/chinstrap/gammastep"
+kind = "component"
+provides = ["night-light"]
+default-start = "session"
+notes = [
+  "lat and lon say where the user lives. Never fill them in. Use dawn-time and dusk-time in a package instead.",
+]
+
+[detect]
+binaries = ["gammastep"]
+
+[[config]]
+file = "{config}/gammastep/config.ini"
+language = "ini"
+
+[direct]
+arguments = ["-c", "{config-file}"]
+
+[commands]
+start = ["gammastep"]
+
+[activation]
+systemd-units = ["gammastep.service", "gammastep-indicator.service"]
+
+[private]
+keys = ["lat", "lon"]
+
+[packages]
+arch = ["gammastep"]
+debian = ["gammastep"]
+ubuntu = ["gammastep"]
+fedora = ["gammastep"]
+opensuse = ["gammastep"]
+void = ["gammastep"]
+gentoo = ["x11-misc/gammastep"]
+nix = ["gammastep"]
+alpine = ["gammastep"]

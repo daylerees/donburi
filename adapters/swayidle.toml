@@ -1,0 +1,39 @@
+format = 1
+
+[tool]
+id = "swayidle"
+name = "swayidle"
+summary = "Runs commands after a period without input."
+homepage = "https://github.com/swaywm/swayidle"
+kind = "component"
+provides = ["idle"]
+display = "wayland"
+default-start = "session"
+notes = [
+  "One event per line, such as: timeout 300 'swaylock -f'",
+  "Lock before sleep with: before-sleep 'swaylock -f'",
+]
+
+[detect]
+binaries = ["swayidle"]
+
+[[config]]
+file = "{config}/swayidle/config"
+language = "swayidle"
+
+[direct]
+arguments = ["-C", "{config-file}"]
+
+[commands]
+start = ["swayidle", "-w"]
+
+[packages]
+arch = ["swayidle"]
+debian = ["swayidle"]
+ubuntu = ["swayidle"]
+fedora = ["swayidle"]
+opensuse = ["swayidle"]
+void = ["swayidle"]
+gentoo = ["gui-apps/swayidle"]
+nix = ["swayidle"]
+alpine = ["swayidle"]

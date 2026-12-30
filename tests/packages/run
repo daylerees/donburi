@@ -1,0 +1,56 @@
+#!/bin/sh
+# Asks each distribution's own package manager whether the package names in adapters/ exist.
+# Usage: tests/packages/run [arch|debian|ubuntu|fedora|opensuse|void|alpine ...]   Needs Docker.
+# Gentoo, Nix and the AUR are not checked here.
+set -eu
+cd "$(dirname "$0")/../.."
+[ $# -gt 0 ] || set -- arch debian ubuntu fedora opensuse void alpine
+out=$(mktemp -d)
+for distro in "$@"; do
+    python3 -I - "$distro" >"$out/$distro.names" <<'P'
+import glob, sys, tomllib
+for path in sorted(glob.glob("adapters/*.toml") + glob.glob("examples/*/donburi.toml")):
+    data = tomllib.load(open(path, "rb"))
+    tables = [data.get("packages", {}), data.get("build", {}).get("packages", {})]
+    if "package" in data:
+        tables = [p["names"] for p in data.get("packages", {}).values()]
+    for table in tables:
+        for name in table.get(sys.argv[1], []):
+            print(name)
+P
+    # Each command prints the names that exist, from the names on its input.
+    case $distro in
+        arch) image=archlinux:latest
+            ask='pacman -Sy >/dev/null 2>&1; while read -r n; do pacman -Si "$n" >/dev/null 2>&1 || pacman -Sg "$n" >/dev/null 2>&1 && echo "$n"; done' ;;
+        debian) image=debian:sid
+            ask='apt-get update >/dev/null 2>&1; while read -r n; do apt-cache show "$n" >/dev/null 2>&1 && echo "$n"; done' ;;
+        ubuntu) image=ubuntu:26.04
+            ask='apt-get update >/dev/null 2>&1; while read -r n; do apt-cache show "$n" >/dev/null 2>&1 && echo "$n"; done' ;;
+        fedora) image=fedora:latest
+            ask='dnf -q repoquery --qf "%{name}\n" $(cat) 2>/dev/null | sort -u' ;;
+        opensuse) image=opensuse/tumbleweed
+            ask='cat >/n; zypper -q ref >/dev/null 2>&1; zypper -q search --match-exact $(cat /n) 2>/dev/null | cut -d"|" -f2 | tr -d " " | sort -u' ;;
+        void) image=ghcr.io/void-linux/void-glibc:latest
+            ask='xbps-install -S >/dev/null 2>&1; while read -r n; do xbps-query -R "$n" >/dev/null 2>&1 && echo "$n"; done' ;;
+        alpine) image=alpine:edge
+            ask='echo https://dl-cdn.alpinelinux.org/alpine/edge/testing >>/etc/apk/repositories; apk update >/dev/null 2>&1; while read -r n; do [ -n "$(apk search -qe "$n")" ] && echo "$n"; done' ;;
+        *) echo "unknown distribution: $distro" >&2; exit 2 ;;
+    esac
+    ( sort -u "$out/$distro.names" -o "$out/$distro.names"
+      timeout 170 docker run --rm -i "$image" sh -c "$ask" <"$out/$distro.names" 2>/dev/null | sort -u >"$out/$distro.found" ) &
+done
+wait
+failed=0
+for distro in "$@"; do
+    missing=$(comm -23 "$out/$distro.names" "$out/$distro.found" | tr '\n' ' ')
+    total=$(wc -l <"$out/$distro.names")
+    if [ -s "$out/$distro.names" ] && [ ! -s "$out/$distro.found" ]; then
+        echo "$distro: could not check"; failed=1
+    elif [ -n "$missing" ]; then
+        echo "$distro: no such package: $missing"; failed=1
+    else
+        echo "$distro: all $total names exist"
+    fi
+done
+rm -rf "$out"
+exit $failed

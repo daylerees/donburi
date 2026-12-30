@@ -105,7 +105,8 @@ One file or folder from the package and where it goes in the user's home.
   folder name in `{config}/quickshell/`. It replaces `{name}` in the adapter's commands.
 - **`versions`** ([Versions](#versions), optional): Versions of the program this package works with.
 - **`command`** (list of string, optional): Start command to use instead of the adapter's, as a list of arguments. No shell is
-  involved, so pipes, `~` and `$VARIABLES` do not work.
+  involved, so pipes, `~` and `$VARIABLES` do not work. For a file from this package, write
+  its target, such as `{data}/backgrounds/forest.jpg`: Donburi puts its real place there.
 - **`files`** (list of [FileMap](#filemap), optional): The program's config files.
 
 ## Appearance
@@ -174,6 +175,8 @@ A job that a component does on the desktop.
 - `"polkit-agent"`: Asks for a password when an app needs admin rights. One per environment.
 - `"night-light"`: Warms the screen colours at night. One per environment.
 - `"colors"`: Generates colours for other programs, usually from the wallpaper. One per environment.
+- `"logout"`: Shows a menu for logging out, restarting and shutting down. An environment may have several.
+- `"effects"`: Adds shadows, transparency and blur to window managers that lack them, mainly on X11. One per environment.
 - `"terminal"`: A terminal emulator. An environment may have several.
 - `"widgets"`: Desktop widgets that fit no other role. An environment may have several.
 

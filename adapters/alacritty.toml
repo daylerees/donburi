@@ -1,0 +1,41 @@
+format = 1
+
+[tool]
+id = "alacritty"
+name = "Alacritty"
+summary = "GPU-accelerated terminal emulator."
+homepage = "https://alacritty.org"
+kind = "component"
+provides = ["terminal"]
+default-start = "on-demand"
+notes = [
+  "0.13 changed from alacritty.yml to alacritty.toml. The old file is ignored.",
+  "The main file wins over the files it imports.",
+]
+
+[detect]
+binaries = ["alacritty"]
+version = ["alacritty", "--version"]
+
+[[config]]
+file = "{config}/alacritty/alacritty.toml"
+language = "toml"
+include = "general.import = [\"{path}\"]"
+
+[direct]
+arguments = ["--config-file", "{config-file}"]
+
+[commands]
+start = ["alacritty"]
+live-reload = true
+
+[packages]
+arch = ["alacritty"]
+debian = ["alacritty"]
+ubuntu = ["alacritty"]
+fedora = ["alacritty"]
+opensuse = ["alacritty"]
+void = ["alacritty"]
+gentoo = ["gui-terms/alacritty"]
+nix = ["alacritty"]
+alpine = ["alacritty"]

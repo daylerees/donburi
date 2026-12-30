@@ -1,0 +1,63 @@
+#!/bin/bash
+# Runs in the container. Arguments: adapter ids.
+if [ "$(id -u)" = 0 ]; then
+    chmod a+rw /dev/dri/renderD128
+    install -d -o tester -m 700 /run/tester
+    # Idle daemons and password prompts need the system's message bus and polkit.
+    mkdir -p /run/dbus && dbus-daemon --system --fork 2>/dev/null
+    /usr/lib/polkit-1/polkitd --no-debug >/dev/null 2>&1 &
+    exec su tester -c "XDG_RUNTIME_DIR=/run/tester dbus-run-session -- bash $0 $* 2>/dev/null"
+fi
+export PATH="$HOME/bin:$PATH"
+mkdir -p ~/bin; cp /src/target/debug/donburi ~/bin/
+printf 'output HEADLESS-1 resolution 1280x720\n' >/tmp/outer
+WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 sway -c /tmp/outer >/tmp/outer.log 2>&1 &
+for _ in $(seq 50); do outer=$(cd /run/tester && ls -d wayland-? 2>/dev/null | head -1); [ -n "$outer" ] && break; sleep 0.1; done
+
+# The least that a config needs for the program to stay open.
+sample() {
+    case $1 in
+        waybar) echo '{ "modules-left": ["clock"] }' ;;
+        swaync) echo '{ "positionX": "right" }' ;;
+        hyprlock) printf 'background {\n  color = rgba(27,33,29,1)\n}\ninput-field {\n  size = 200, 50\n}\n' ;;
+        hypridle) printf 'listener {\n  timeout = 300\n  on-timeout = true\n}\n' ;;
+        swayidle) echo "timeout 300 'true'" ;;
+        swaylock) echo 'color=1b211d' ;;
+        ironbar) echo '{ "start": [{ "type": "clock" }] }' ;;
+        gammastep) printf '[general]\ndawn-time=6:00-7:00\ndusk-time=20:00-21:00\nadjustment-method=wayland\n' ;;
+        wezterm) echo 'return {}' ;;
+        rofi) echo 'configuration { show-icons: false; }' ;;
+        quickshell) printf 'import Quickshell\nPanelWindow { implicitHeight: 20; anchors { top: true; left: true; right: true } }\n' ;;
+    esac
+}
+
+for id in "$@"; do
+    p=/tmp/p-$id; mkdir -p "$p/files/sway"; echo 'gaps inner 5' >"$p/files/sway/config"
+    file=$(donburi adapters "$id" | sed -n 's/^file = "{config}\/\(.*\)"/\1/p' | sed 's/{name}/shell/' | grep -vE '\.(corn|yaml|toml)$|^$' | head -1)
+    [ -n "$file" ] || file=$(donburi adapters "$id" | sed -n 's/^file = "{config}\/\(.*\)"/\1/p' | head -1)
+    {
+        printf 'format = 1\n[package]\nid = "t/%s"\nname = "T"\nversion = "0.1.0"\nsummary = "T."\nauthors = ["t"]\n' "$id"
+        printf '[environment]\ncompositor = "sway"\nfiles = [{ source = "files/sway", target = "{config}/sway" }]\n'
+        printf '[components.%s]\nstart = "session"\nprovides = ["widgets"]\n' "$id"
+        [ "$id" = quickshell ] && echo 'config = "shell"'
+        [ "$id" = swaybg ] && echo 'command = ["swaybg", "-c", "1b211d"]'
+        if [ -n "$file" ]; then
+            mkdir -p "$p/files/$(dirname "$file")"; sample "$id" >"$p/files/$file"
+            [ "$id" = waybar ] || [ "$id" = swaync ] || [ "$id" = ironbar ] || [ "$id" = gtklock ] || [ "$id" = swayosd ] && echo '* { color: #d5ddd2; }' >"$p/files/$(dirname "$file")/style.css"
+            printf 'files = [{ source = "files/%s", target = "{config}/%s" }]\n' "$(dirname "$file")" "$(dirname "$file")"
+        fi
+    } >"$p/donburi.toml"
+    if ! donburi import --yes "$p" >/tmp/import.log 2>&1; then echo "FAILED $id: import"; cat /tmp/import.log; continue; fi
+    WAYLAND_DISPLAY=$outer donburi session "t/$id" >/tmp/session.log 2>&1 & session=$!
+    for _ in $(seq 60); do [ -e ~/.local/state/donburi/logs/$id.log ] && break; sleep 0.1; done
+    sleep 1.7
+    log=~/.local/state/donburi/logs/$id.log
+    child=$(pgrep -P "$(cat ~/.local/state/donburi/components.pid 2>/dev/null)" 2>/dev/null | head -1)
+    if [ -z "$child" ] || grep -qiE "unknown option|unrecognized|invalid option|unexpected argument|no such file.*$id" "$log" 2>/dev/null; then
+        echo "FAILED $id"; grep -iE "did not start|$id ended" /tmp/session.log | head -3; tail -12 "$log"
+    else
+        echo "ok $id: $(tr '\0' ' ' </proc/$child/cmdline | sed "s#$HOME/.local/share/donburi/envs/t/$id/live#…#g" | cut -c1-110)"
+    fi
+    kill -TERM "$session"; wait "$session" 2>/dev/null
+    rm -f "$log"
+done

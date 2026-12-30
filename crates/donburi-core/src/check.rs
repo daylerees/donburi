@@ -8,7 +8,7 @@ use std::{
 
 use crate::{
     FORMAT,
-    adapter::{self, Adapter, Kind},
+    adapter::{self, Adapter, Display, Kind},
     archive,
     common::{Role, Start},
     manifest::{FileMap, Manifest},
@@ -509,6 +509,24 @@ fn components(m: &Manifest, adapters: &BTreeMap<String, Adapter>, r: &mut Report
             continue;
         }
         let start = c.start.or(a.tool.default_start);
+        let session = adapters
+            .get(&m.environment.compositor)
+            .and_then(|a| a.session.as_ref());
+        if let (Some(needs), Some(session)) = (a.tool.display, session)
+            && needs != session.display
+        {
+            let (only, is) = match needs {
+                Display::X11 => ("X11", "Wayland"),
+                Display::Wayland => ("Wayland", "X11"),
+            };
+            r.error(
+                &at,
+                format!(
+                    "{} only works on {only}, and {} is for {is}",
+                    a.tool.name, m.environment.compositor
+                ),
+            );
+        }
         if start == Some(Start::Session) && c.command.is_none() && a.commands.start.is_none() {
             r.error(
                 &at,
@@ -535,7 +553,7 @@ fn components(m: &Manifest, adapters: &BTreeMap<String, Adapter>, r: &mut Report
             );
         }
         let provides = c.provides.as_ref().unwrap_or(&a.tool.provides);
-        if provides.is_empty() {
+        if provides.is_empty() && start == Some(Start::Session) {
             r.warn(
                 format!("{at}.provides"),
                 "is empty, so clashes with other components cannot be found. List the jobs it does",

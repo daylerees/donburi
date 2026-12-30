@@ -1,6 +1,6 @@
 //! Adapter files, which teach Donburi about one program. See `common.rs` about doc comments.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::LazyLock};
 
 use include_dir::{Dir, include_dir};
 use schemars::JsonSchema;
@@ -15,8 +15,8 @@ use crate::common::{Packages, Role, Start, Versions};
 /// are errors. Leave out anything you have not confirmed in the program's documentation.
 ///
 /// Commands are lists of arguments run without a shell. They may contain `{config-file}` (full
-/// path of the main config file), `{config-dir}` (its folder) and `{name}` (the component's
-/// `config` value).
+/// path of the main config file), `{config-dir}` (its folder), `{name}` (the component's `config`
+/// value) and `{binary}` (the first of `detect.binaries` that is installed).
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Adapter {
@@ -68,6 +68,8 @@ pub struct Tool {
     /// Jobs it does with any config. Leave empty if that depends on the config, as with Quickshell.
     #[serde(default)]
     pub provides: Vec<Role>,
+    /// Display system it needs, if it only works on one.
+    pub display: Option<Display>,
     /// How it starts unless a package says otherwise. Not used for compositors.
     pub default_start: Option<Start>,
     /// Advice for people and language models writing configs for it: common mistakes, version
@@ -91,7 +93,8 @@ pub enum Kind {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Detect {
-    /// Program names. It counts as installed if any of them is on the `PATH`.
+    /// Program names, or full paths for programs outside the `PATH`. It counts as installed if any
+    /// of them exists. List every distribution's path if they differ.
     pub binaries: Vec<String>,
     /// Command that prints the version. The first dotted number in its output is used.
     pub version: Option<Vec<String>>,
@@ -241,6 +244,11 @@ static BUILT_IN: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/../../adapters");
 /// # Panics
 /// If a shipped adapter is invalid. The tests load them all, so a release cannot contain one.
 pub fn built_in() -> BTreeMap<String, Adapter> {
+    static ALL: LazyLock<BTreeMap<String, Adapter>> = LazyLock::new(read_built_in);
+    ALL.clone()
+}
+
+fn read_built_in() -> BTreeMap<String, Adapter> {
     BUILT_IN
         .files()
         .filter(|f| f.path().extension().is_some_and(|e| e == "toml"))

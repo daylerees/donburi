@@ -1,0 +1,39 @@
+format = 1
+
+[tool]
+id = "hyprlock"
+name = "hyprlock"
+summary = "Screen locker with GPU effects, for Hyprland and other Wayland compositors."
+homepage = "https://github.com/hyprwm/hyprlock"
+kind = "component"
+provides = ["lock"]
+display = "wayland"
+default-start = "on-demand"
+notes = [
+  "Still uses hyprlang, also on Hyprland 0.57 where the compositor needs Lua.",
+  "Without an input-field block there is nowhere to type the password.",
+  "Its config is in the hypr folder, which it shares with Hyprland and its other tools. Map that folder once.",
+]
+
+[detect]
+binaries = ["hyprlock"]
+version = ["hyprlock", "--version"]
+
+[[config]]
+file = "{config}/hypr/hyprlock.conf"
+language = "hyprlang"
+include = "source = {path}"
+
+[direct]
+arguments = ["--config", "{config-file}"]
+
+[commands]
+start = ["hyprlock"]
+
+[packages]
+arch = ["hyprlock"]
+debian = ["hyprlock"]
+ubuntu = ["hyprlock"]
+opensuse = ["hyprlock"]
+nix = ["hyprlock"]
+alpine = ["hyprlock"]

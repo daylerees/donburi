@@ -7,6 +7,7 @@ summary = "App launcher and menu for Wayland."
 homepage = "https://codeberg.org/dnkl/fuzzel"
 kind = "component"
 provides = ["launcher"]
+display = "wayland"
 default-start = "on-demand"
 notes = [
   "Colours are eight hex digits with transparency last and no #, for example 1b211dff.",

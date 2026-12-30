@@ -1,0 +1,29 @@
+format = 1
+
+[tool]
+id = "feh"
+name = "feh"
+summary = "Picture viewer that also sets the X11 wallpaper."
+homepage = "https://feh.finalrewind.org"
+kind = "component"
+provides = ["wallpaper"]
+display = "x11"
+default-start = "on-demand"
+notes = [
+  "X11 only. Set the wallpaper from the window manager's config: feh --bg-fill <file>. It sets it and exits, so do not use start = \"session\".",
+]
+
+[detect]
+binaries = ["feh"]
+version = ["feh", "--version"]
+
+[packages]
+arch = ["feh"]
+debian = ["feh"]
+ubuntu = ["feh"]
+fedora = ["feh"]
+opensuse = ["feh"]
+void = ["feh"]
+gentoo = ["media-gfx/feh"]
+nix = ["feh"]
+alpine = ["feh"]

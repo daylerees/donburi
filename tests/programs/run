@@ -1,0 +1,27 @@
+#!/bin/sh
+# Starts programs with the command, options and config path from their adapters, each in a real
+# Sway session on a virtual screen, and checks that they keep running.
+# Usage: tests/programs/run [id ...]   Needs Docker and a GPU render node.
+# Not covered: X11 programs, those that print and exit, those not in Arch's repositories, and
+# hyprpolkitagent and polkit-gnome, which stop when there is no login session (none in a container).
+set -eu
+cd "$(dirname "$0")/../.."
+cargo build -q
+docker build -q -t donburi-sessions tests/sessions >/dev/null
+docker build -q -t donburi-programs tests/programs >/dev/null
+[ $# -gt 0 ] || set -- waybar rofi wofi fuzzel dunst swaync fnott mako hyprlock swaylock gtklock hypridle swayidle \
+    hyprpaper swaybg awww wpaperd ironbar gammastep swayosd cliphist copyq \
+    lxqt-policykit alacritty foot ghostty wezterm kitty noctalia quickshell
+out=$(mktemp -d)
+n=0
+for id in "$@"; do echo "$id" >>"$out/$((n % 5)).ids"; n=$((n + 1)); done
+for ids in "$out"/*.ids; do
+    timeout 110 docker run --rm --cap-add=SYS_NICE --device /dev/dri/renderD128 -v "$PWD:/src:ro" donburi-programs \
+        bash /src/tests/programs/inside $(cat "$ids") >"${ids%.ids}.log" 2>&1 &
+done
+wait
+cat "$out"/*.log | grep -v '^SpiRegistry'
+passed=$(cat "$out"/*.log | grep -c '^ok ') || true
+rm -rf "$out"
+echo "$passed of $# programs run"
+[ "$passed" = $# ]

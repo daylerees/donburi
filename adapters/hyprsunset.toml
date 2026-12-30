@@ -1,0 +1,40 @@
+format = 1
+
+[tool]
+id = "hyprsunset"
+name = "hyprsunset"
+summary = "Warms the screen colours at night, for Hyprland."
+homepage = "https://github.com/hyprwm/hyprsunset"
+kind = "component"
+provides = ["night-light"]
+display = "wayland"
+default-start = "session"
+notes = [
+  "Hyprland only.",
+  "Its config is in the hypr folder, which it shares with Hyprland and its other tools. Map that folder once.",
+]
+
+[detect]
+binaries = ["hyprsunset"]
+version = ["hyprsunset", "--version"]
+
+[[config]]
+file = "{config}/hypr/hyprsunset.conf"
+language = "hyprlang"
+include = "source = {path}"
+
+[direct]
+arguments = ["--config", "{config-file}"]
+
+[commands]
+start = ["hyprsunset"]
+
+[activation]
+systemd-units = ["hyprsunset.service"]
+
+[packages]
+arch = ["hyprsunset"]
+debian = ["hyprsunset"]
+opensuse = ["hyprsunset"]
+nix = ["hyprsunset"]
+alpine = ["hyprsunset"]

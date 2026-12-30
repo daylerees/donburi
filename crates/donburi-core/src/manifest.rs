@@ -145,7 +145,8 @@ pub struct Component {
     /// Versions of the program this package works with.
     pub versions: Option<Versions>,
     /// Start command to use instead of the adapter's, as a list of arguments. No shell is
-    /// involved, so pipes, `~` and `$VARIABLES` do not work.
+    /// involved, so pipes, `~` and `$VARIABLES` do not work. For a file from this package, write
+    /// its target, such as `{data}/backgrounds/forest.jpg`: Donburi puts its real place there.
     pub command: Option<Vec<String>>,
     /// The program's config files.
     #[serde(default)]

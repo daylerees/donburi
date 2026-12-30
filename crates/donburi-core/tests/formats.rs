@@ -311,3 +311,9 @@ fn generated_docs_are_current() {
         );
     }
 }
+
+#[test]
+fn programs_for_another_display_system_are_errors() {
+    Fixture::new("display", &with("[components.polybar]\n"), &[SWAY])
+        .finds("Polybar only works on X11, and sway is for Wayland");
+}

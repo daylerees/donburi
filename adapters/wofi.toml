@@ -1,0 +1,43 @@
+format = 1
+
+[tool]
+id = "wofi"
+name = "Wofi"
+summary = "App launcher and menu for Wayland, styled with GTK CSS."
+homepage = "https://hg.sr.ht/~scoopta/wofi"
+kind = "component"
+provides = ["launcher"]
+display = "wayland"
+default-start = "on-demand"
+notes = [
+  "It opens when run, so bind a key to `wofi --show drun`.",
+  "style.css sits beside the config and uses GTK CSS, without flexbox or grid.",
+]
+
+[detect]
+binaries = ["wofi"]
+version = ["wofi", "--version"]
+
+[[config]]
+file = "{config}/wofi/config"
+language = "ini"
+
+[direct]
+arguments = ["--conf", "{config-file}"]
+optional = [
+  { file = "style.css", arguments = ["--style", "{config-dir}/style.css"] },
+]
+
+[commands]
+start = ["wofi", "--show", "drun"]
+
+[packages]
+arch = ["wofi"]
+debian = ["wofi"]
+ubuntu = ["wofi"]
+fedora = ["wofi"]
+opensuse = ["wofi"]
+void = ["wofi"]
+gentoo = ["gui-apps/wofi"]
+nix = ["wofi"]
+alpine = ["wofi"]

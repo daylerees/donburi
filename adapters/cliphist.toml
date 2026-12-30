@@ -1,0 +1,36 @@
+format = 1
+
+[tool]
+id = "cliphist"
+name = "cliphist"
+summary = "Keeps clipboard history for Wayland."
+homepage = "https://github.com/sentriz/cliphist"
+kind = "component"
+provides = ["clipboard"]
+display = "wayland"
+default-start = "session"
+notes = [
+  "Show the history with a launcher: cliphist list | fuzzel --dmenu | cliphist decode | wl-copy",
+]
+
+[detect]
+binaries = ["cliphist"]
+
+[commands]
+start = ["wl-paste", "--watch", "cliphist", "store"]
+
+[activation]
+systemd-units = ["cliphist.service"]
+
+[private]
+files = ["{home}/.cache/cliphist"]
+
+[packages]
+arch = ["cliphist", "wl-clipboard"]
+debian = ["cliphist", "wl-clipboard"]
+ubuntu = ["cliphist", "wl-clipboard"]
+fedora = ["cliphist", "wl-clipboard"]
+opensuse = ["cliphist", "wl-clipboard"]
+void = ["cliphist", "wl-clipboard"]
+nix = ["cliphist", "wl-clipboard"]
+alpine = ["cliphist", "wl-clipboard"]

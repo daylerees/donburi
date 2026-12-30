@@ -1,0 +1,46 @@
+format = 1
+
+[tool]
+id = "picom"
+name = "picom"
+summary = "Adds shadows, transparency and blur to X11 window managers."
+homepage = "https://github.com/yshui/picom"
+kind = "component"
+provides = ["effects"]
+display = "x11"
+default-start = "session"
+notes = [
+  "X11 only. Wayland compositors do this themselves.",
+]
+
+[detect]
+binaries = ["picom"]
+version = ["picom", "--version"]
+
+[[config]]
+file = "{config}/picom/picom.conf"
+language = "libconfig"
+include = "@include \"{path}\""
+
+[[config]]
+file = "{config}/picom.conf"
+language = "libconfig"
+include = "@include \"{path}\""
+
+[direct]
+arguments = ["--config", "{config-file}"]
+
+[commands]
+start = ["picom"]
+live-reload = true
+
+[packages]
+arch = ["picom"]
+debian = ["picom"]
+ubuntu = ["picom"]
+fedora = ["picom"]
+opensuse = ["picom"]
+void = ["picom"]
+gentoo = ["x11-misc/picom"]
+nix = ["picom"]
+alpine = ["picom"]

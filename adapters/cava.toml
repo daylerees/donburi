@@ -1,0 +1,36 @@
+format = 1
+
+[tool]
+id = "cava"
+name = "cava"
+summary = "Shows music as moving bars in a terminal."
+homepage = "https://github.com/karlstav/cava"
+kind = "component"
+provides = ["widgets"]
+default-start = "on-demand"
+
+[detect]
+binaries = ["cava"]
+version = ["cava", "--version"]
+
+[[config]]
+file = "{config}/cava/config"
+language = "ini"
+
+[direct]
+arguments = ["-p", "{config-file}"]
+
+[commands]
+start = ["cava"]
+reload = ["pkill", "-USR1", "-x", "cava"]
+
+[packages]
+arch = ["cava"]
+debian = ["cava"]
+ubuntu = ["cava"]
+fedora = ["cava"]
+opensuse = ["cava"]
+void = ["cava"]
+gentoo = ["media-sound/cava"]
+nix = ["cava"]
+alpine = ["cava"]

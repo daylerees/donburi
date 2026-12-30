@@ -62,6 +62,8 @@ files = [{ source = "files/sway/config", target = "{config}/sway/config" }]
   `exec` out of compositor configs. A program started there cannot be turned off and may run twice.
 - **Optional extras** are listed with `enabled = false`.
 - **Match the display system.** Wayland-only programs do not work in an X11 session such as i3.
+- **Map a shared folder once.** Hyprland, hyprlock, hypridle and hyprpaper all use `{config}/hypr`.
+  Map the folder in one place, and list the others as components without `files`.
 - **Claim narrow paths.** Map `{config}/niri/config.kdl`, never `{config}` itself. Two maps must
   not overlap.
 - **Do not guess.** Leave out package names and keys you cannot confirm.
@@ -85,8 +87,12 @@ config stays in place. Write configs that work from any folder:
 | `target` in `donburi.toml` | `{config}`, `{data}`, `{home}` | `{config}/waybar` |
 | Inside config files | `@DONBURI_CONFIG@`, `@DONBURI_DATA@`, `@DONBURI_HOME@`, `@DONBURI_LOCAL@` | `include "@DONBURI_LOCAL@/machine.kdl"` |
 
-Files using the second kind need `template = true` in their file map. Adapter commands have three
-of their own: `{config-file}`, `{config-dir}` and `{name}`.
+Files using the second kind need `template = true` in their file map. Adapter commands have four
+of their own: `{config-file}`, `{config-dir}`, `{name}` and `{binary}` (the installed file that
+`detect.binaries` found, for programs outside `PATH`).
+
+A component's `command` may name the package's own files by target, such as
+`command = ["swaybg", "-i", "{data}/backgrounds/hills.png"]`.
 
 ## Settings that belong to the computer
 
@@ -141,6 +147,7 @@ summary = "A small bar."
 homepage = "https://example.com/mybar"
 kind = "component"
 provides = ["bar"]
+display = "wayland"      # leave out if it also runs on X11
 default-start = "session"
 
 [detect]

@@ -65,7 +65,7 @@ struct Found<'a> {
     adapter: &'a Adapter,
     /// The folder that stands for `~/.config`.
     base: PathBuf,
-    /// Its folder in there, such as `waybar` or `quickshell/shell`.
+    /// Its folder in there, such as `waybar` or `quickshell/shell`, or its file if it has none.
     folder: String,
     /// The config's name, for programs that hold several.
     name: Option<String>,
@@ -153,9 +153,13 @@ pub fn capture(paths: &Paths, options: &Options) -> Result<Converted> {
             .filter_map(|c| c.file.strip_prefix("{config}/"))
         {
             let mut add = |file: String, name: Option<String>| {
+                let folder = file
+                    .rsplit_once('/')
+                    .map_or(file.as_str(), |(folder, _)| folder);
                 if paths.config.join(&file).is_file()
-                    && let Some((folder, _)) = file.rsplit_once('/')
-                    && !found.iter().any(|f: &Found| f.folder == folder)
+                    && !found
+                        .iter()
+                        .any(|f: &Found| f.folder == folder && f.adapter.tool.id == a.tool.id)
                 {
                     found.push(Found {
                         adapter: a,
@@ -223,11 +227,18 @@ fn matches(file: &Path, wanted: &str) -> Option<(PathBuf, String, Option<String>
             return None;
         }
     }
-    Some((
-        have[..start].iter().collect(),
-        have[start..have.len() - 1].join("/"),
-        name,
-    ))
+    let base: PathBuf = have[..start].iter().collect();
+    if want.len() == 1 {
+        // A lone file, such as starship.toml, is only a config if it is in a config folder.
+        let place = base
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(".config");
+        return [".config", "config"]
+            .contains(&place)
+            .then(|| (base, wanted.to_owned(), name));
+    }
+    Some((base, have[start..have.len() - 1].join("/"), name))
 }
 
 /// Copies a chezmoi repository with the names its files would have at home.
@@ -330,6 +341,8 @@ struct Part<'a> {
     found: &'a Found<'a>,
     enabled: bool,
     start: Option<&'static str>,
+    /// Whether it maps its own folder. Not if another program has the same one.
+    maps: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -391,6 +404,7 @@ fn build(
             fs::read_to_string(config.join(script))
                 .iter()
                 .flat_map(|t| t.lines())
+                .filter(|l| !check::is_comment(l))
                 .map(str::to_owned),
         );
     }
@@ -461,6 +475,7 @@ fn build(
             found: f,
             enabled,
             start: started.then_some("compositor"),
+            maps: f.folder != compositor.folder,
         });
     }
 
@@ -470,18 +485,23 @@ fn build(
         let id = &a.tool.id;
         let known = found.iter().any(|f| f.adapter.tool.id == *id);
         let named = a.config.iter().any(|c| c.file.contains("{name}"));
-        let clash = a
-            .tool
-            .provides
-            .iter()
-            .any(|r| r.is_exclusive() && doing.contains_key(r));
         if !known
             && !named
-            && !clash
             && starts
                 .iter()
                 .any(|l| a.detect.binaries.iter().any(|b| has_word(l, b)))
         {
+            let mut jobs = a.tool.provides.iter().filter(|r| r.is_exclusive());
+            if let Some((role, other)) = jobs.find_map(|r| doing.get_key_value(r)) {
+                notes.push(format!(
+                    "{} seems to be started too, but is not listed as a component, because {other} also does {role}",
+                    a.tool.name
+                ));
+                continue;
+            }
+            for role in a.tool.provides.iter().filter(|r| r.is_exclusive()) {
+                doing.insert(*role, &a.tool.name);
+            }
             notes.push(format!(
                 "{} is started, but its config was not found in the usual place",
                 a.tool.name
@@ -498,6 +518,18 @@ fn build(
         .map(|f| f.folder.clone())
         .collect();
     let mut extra = Vec::new();
+    // hyprlock and hypridle share a folder, which can only be mapped once.
+    for n in 0..parts.len() {
+        let folder = parts[n].found.folder.clone();
+        let shared = parts.iter().filter(|p| p.found.folder == folder).count() > 1;
+        if parts[n].maps && shared {
+            parts
+                .iter_mut()
+                .filter(|p| p.found.folder == folder)
+                .for_each(|p| p.maps = false);
+            extra.push(folder);
+        }
+    }
     let mut again = true;
     while again {
         again = false;
@@ -727,17 +759,21 @@ fn manifest(
         if let Some(name) = &p.found.name {
             let _ = writeln!(out, "config = {}", quote(name));
         }
-        if p.found.adapter.tool.provides.is_empty() {
+        if p.found.adapter.tool.provides.is_empty()
+            && p.found.adapter.tool.default_start == Some(Start::Session)
+        {
             out.push_str("provides = [\"widgets\"]  # list what it really does, such as \"bar\" or \"notifications\"\n");
         }
-        let _ = writeln!(out, "files = [{}]", map(&p.found.folder)?);
+        if p.maps {
+            let _ = writeln!(out, "files = [{}]", map(&p.found.folder)?);
+        }
     }
     for id in bare {
         let _ = write!(out, "\n[components.{id}]\nstart = \"compositor\"\n");
     }
     for folder in extra {
         let map = map(folder)?;
-        let _ = write!(out, "\n[[files]]  # mentioned by other files\n");
+        let _ = write!(out, "\n[[files]]  # used or mentioned by several files\n");
         for part in map.trim_matches(['{', '}', ' ']).split(", ") {
             let _ = writeln!(out, "{part}");
         }

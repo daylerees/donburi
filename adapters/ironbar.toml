@@ -1,0 +1,49 @@
+format = 1
+
+[tool]
+id = "ironbar"
+name = "Ironbar"
+summary = "Status bar for wlroots compositors, styled with GTK CSS."
+homepage = "https://github.com/JakeStanger/ironbar"
+kind = "component"
+provides = ["bar"]
+display = "wayland"
+default-start = "session"
+
+[detect]
+binaries = ["ironbar"]
+version = ["ironbar", "--version"]
+
+[[config]]
+file = "{config}/ironbar/config.corn"
+language = "corn"
+
+[[config]]
+file = "{config}/ironbar/config.toml"
+language = "toml"
+
+[[config]]
+file = "{config}/ironbar/config.json"
+language = "json"
+
+[[config]]
+file = "{config}/ironbar/config.yaml"
+language = "yaml"
+
+[direct]
+arguments = ["--config", "{config-file}"]
+optional = [
+  { file = "style.css", arguments = ["--theme", "{config-dir}/style.css"] },
+]
+
+[commands]
+start = ["ironbar"]
+reload = ["ironbar", "reload"]
+
+[activation]
+systemd-units = ["ironbar.service"]
+
+[packages]
+arch = ["ironbar"]
+void = ["ironbar"]
+nix = ["ironbar"]

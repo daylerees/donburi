@@ -1,0 +1,45 @@
+format = 1
+
+[tool]
+id = "foot"
+name = "foot"
+summary = "Fast, light terminal emulator for Wayland."
+homepage = "https://codeberg.org/dnkl/foot"
+kind = "component"
+provides = ["terminal"]
+display = "wayland"
+default-start = "on-demand"
+notes = [
+  "Colours are six hex digits without #.",
+  "Open terminals keep their colours until they are closed.",
+]
+
+[detect]
+binaries = ["foot"]
+version = ["foot", "--version"]
+
+[[config]]
+file = "{config}/foot/foot.ini"
+language = "ini"
+include = "include={path}"
+
+[direct]
+arguments = ["--config", "{config-file}"]
+
+[commands]
+start = ["foot"]
+check = ["foot", "--check-config", "--config", "{config-file}"]
+
+[activation]
+systemd-units = ["foot-server.service", "foot-server.socket"]
+
+[packages]
+arch = ["foot"]
+debian = ["foot"]
+ubuntu = ["foot"]
+fedora = ["foot"]
+opensuse = ["foot"]
+void = ["foot"]
+gentoo = ["gui-terms/foot"]
+nix = ["foot"]
+alpine = ["foot"]

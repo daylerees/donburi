@@ -1,0 +1,44 @@
+format = 1
+
+[tool]
+id = "dunst"
+name = "dunst"
+summary = "Notification daemon for X11 and Wayland."
+homepage = "https://dunst-project.org"
+kind = "component"
+provides = ["notifications"]
+default-start = "session"
+notes = [
+  "Files in dunstrc.d beside dunstrc are read after it and win over it.",
+  "Colours in quotes, because # starts a comment.",
+]
+
+[detect]
+binaries = ["dunst"]
+version = ["dunst", "--version"]
+
+[[config]]
+file = "{config}/dunst/dunstrc"
+language = "ini"
+
+[direct]
+arguments = ["-config", "{config-file}"]
+
+[commands]
+start = ["dunst"]
+reload = ["dunstctl", "reload"]
+
+[activation]
+dbus-names = ["org.freedesktop.Notifications"]
+systemd-units = ["dunst.service"]
+
+[packages]
+arch = ["dunst"]
+debian = ["dunst"]
+ubuntu = ["dunst"]
+fedora = ["dunst"]
+opensuse = ["dunst"]
+void = ["dunst"]
+gentoo = ["x11-misc/dunst"]
+nix = ["dunst"]
+alpine = ["dunst"]

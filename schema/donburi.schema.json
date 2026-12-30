@@ -350,7 +350,7 @@
           ]
         },
         "command": {
-          "description": "Start command to use instead of the adapter's, as a list of arguments. No shell is\ninvolved, so pipes, `~` and `$VARIABLES` do not work.",
+          "description": "Start command to use instead of the adapter's, as a list of arguments. No shell is\ninvolved, so pipes, `~` and `$VARIABLES` do not work. For a file from this package, write\nits target, such as `{data}/backgrounds/forest.jpg`: Donburi puts its real place there.",
           "type": [
             "array",
             "null"
@@ -452,6 +452,16 @@
           "description": "Generates colours for other programs, usually from the wallpaper. One per environment.",
           "type": "string",
           "const": "colors"
+        },
+        {
+          "description": "Shows a menu for logging out, restarting and shutting down. An environment may have several.",
+          "type": "string",
+          "const": "logout"
+        },
+        {
+          "description": "Adds shadows, transparency and blur to window managers that lack them, mainly on X11. One\nper environment.",
+          "type": "string",
+          "const": "effects"
         },
         {
           "description": "A terminal emulator. An environment may have several.",

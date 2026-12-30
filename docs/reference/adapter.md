@@ -9,8 +9,8 @@ Donburi has adapters built in. A package can carry more as `adapters/<id>.toml`.
 are errors. Leave out anything you have not confirmed in the program's documentation.
 
 Commands are lists of arguments run without a shell. They may contain `{config-file}` (full
-path of the main config file), `{config-dir}` (its folder) and `{name}` (the component's
-`config` value).
+path of the main config file), `{config-dir}` (its folder), `{name}` (the component's `config`
+value) and `{binary}` (the first of `detect.binaries` that is installed).
 
 - **`format`** (whole number, required): Version of this file format. Always `1` for now.
 - **`tool`** ([Tool](#tool), required): What the program is.
@@ -36,6 +36,7 @@ path of the main config file), `{config-dir}` (its folder) and `{name}` (the com
 - **`homepage`** (string, required): The project's website.
 - **`kind`** ([Kind](#kind), required): Whether it runs the session or runs inside it.
 - **`provides`** (list of [Role](#role), optional): Jobs it does with any config. Leave empty if that depends on the config, as with Quickshell.
+- **`display`** ([Display](#display), optional): Display system it needs, if it only works on one.
 - **`default-start`** ([Start](#start), optional): How it starts unless a package says otherwise. Not used for compositors.
 - **`notes`** (list of string, optional): Advice for people and language models writing configs for it: common mistakes, version
   changes, how to include `@DONBURI_LOCAL@` files.
@@ -44,7 +45,8 @@ path of the main config file), `{config-dir}` (its folder) and `{name}` (the com
 
 `[detect]`: finding the program.
 
-- **`binaries`** (list of string, required): Program names. It counts as installed if any of them is on the `PATH`.
+- **`binaries`** (list of string, required): Program names, or full paths for programs outside the `PATH`. It counts as installed if any
+  of them exists. List every distribution's path if they differ.
 - **`version`** (list of string, optional): Command that prints the version. The first dotted number in its output is used.
 
 ## Session
@@ -151,8 +153,17 @@ A job that a component does on the desktop.
 - `"polkit-agent"`: Asks for a password when an app needs admin rights. One per environment.
 - `"night-light"`: Warms the screen colours at night. One per environment.
 - `"colors"`: Generates colours for other programs, usually from the wallpaper. One per environment.
+- `"logout"`: Shows a menu for logging out, restarting and shutting down. An environment may have several.
+- `"effects"`: Adds shadows, transparency and blur to window managers that lack them, mainly on X11. One per environment.
 - `"terminal"`: A terminal emulator. An environment may have several.
 - `"widgets"`: Desktop widgets that fit no other role. An environment may have several.
+
+## Display
+
+Display system.
+
+- `"wayland"`: A Wayland compositor.
+- `"x11"`: An X11 window manager. An X server has to be started for it.
 
 ## Start
 
@@ -161,13 +172,6 @@ How a component gets started.
 - `"session"`: Donburi starts it with the environment and stops it when switching away. Do not also start it from the compositor's config, or it will run twice.
 - `"on-demand"`: Nothing starts it in advance. It runs when used, for example from a keybind.
 - `"compositor"`: The compositor's own config starts it (Hyprland `exec-once`, niri `spawn-at-startup`, Sway `exec`). Donburi cannot turn these off by itself, so prefer `session`.
-
-## Display
-
-Display system.
-
-- `"wayland"`: A Wayland compositor.
-- `"x11"`: An X11 window manager. An X server has to be started for it.
 
 ## Versions
 
