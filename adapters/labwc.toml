@@ -1,0 +1,45 @@
+format = 1
+
+[tool]
+id = "labwc"
+name = "labwc"
+summary = "Stacking Wayland compositor in the style of Openbox."
+homepage = "https://labwc.github.io"
+kind = "compositor"
+notes = [
+  "rc.xml cannot include files. For settings of the computer, let the autostart file beside it read a local shell script, and use wlr-randr in it for monitors.",
+  "Colours go in themerc-override beside rc.xml. Openbox themes work too, named in rc.xml.",
+  "The keyboard layout is XKB_DEFAULT_LAYOUT=us in the file called environment.",
+  "It runs the autostart file itself. Start programs from donburi.toml instead.",
+]
+
+[detect]
+binaries = ["labwc"]
+version = ["labwc", "--version"]
+
+[session]
+display = "wayland"
+command = ["labwc"]
+startup = ["-s", "{command}"]
+desktop-name = "labwc"
+
+[[config]]
+file = "{config}/labwc/rc.xml"
+language = "xml"
+
+[direct]
+arguments = ["-C", "{config-dir}"]
+
+[commands]
+reload = ["labwc", "--reconfigure"]
+
+[packages]
+arch = ["labwc"]
+debian = ["labwc"]
+ubuntu = ["labwc"]
+fedora = ["labwc"]
+opensuse = ["labwc"]
+void = ["labwc"]
+gentoo = ["gui-wm/labwc"]
+nix = ["labwc"]
+alpine = ["labwc"]

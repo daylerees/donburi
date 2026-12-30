@@ -2,9 +2,9 @@
 
 Switch, build and share complete Linux desktop environments.
 
-**Early development.** Donburi runs environments as their own login sessions on Hyprland, niri
-and Sway, and imports and exports them. It does not yet install programs by itself, or change
-environment without logging out.
+**Early development.** Donburi runs environments as their own login sessions on Hyprland, niri,
+Sway, Umbriel, Mango, labwc and i3, and imports and exports them. It does not yet install programs
+by itself, or change environment without logging out.
 See [PLAN.md](PLAN.md).
 
 ```sh
@@ -26,11 +26,12 @@ donburi new "sam/My Nori" --from donburi-nori      # your own version of a rice 
 ```
 
 Each new rice gets its own entry on the login screen, which needs your password. Log out, choose
-it, and work on it from inside: niri and Hyprland show changes as you save, Sway after
-Super+Shift+C, and Waybar's style as you save. `--no-login-entry` leaves the login screen alone.
+it, and work on it from inside: niri, Hyprland and Umbriel show changes as you save, the others
+after Super+Shift+C, and Waybar's style as you save. `--no-login-entry` leaves the login screen alone.
 
 Or press New rice in the window, which draws the desktop while you choose. You pick the window
-manager, shell, launcher, notifications, terminal, colours, corners, gaps, font and wallpaper, and
+manager (niri, Hyprland, Sway, Umbriel, Mango, labwc or i3), shell (Waybar, Quickshell, Noctalia,
+Ironbar or Polybar), launcher, notifications, terminal, colours, corners, gaps, font and wallpaper, and
 get a complete desktop with every file yours to change. `donburi new --help` lists the choices.
 `--from` takes your changes along and leaves the first one as it is.
 

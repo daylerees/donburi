@@ -14,7 +14,7 @@ use include_dir::{Dir, include_dir};
 use toml_edit::{Array, DocumentMut, value};
 
 use crate::{
-    adapter,
+    adapter::{self, Display},
     convert::slug,
     details, export,
     manifest::ColorScheme,
@@ -48,6 +48,10 @@ pub const COMPOSITORS: &[Choice] = &[
         "Tiles windows, with smooth animations",
     ),
     choice("sway", "Sway", "Tiles windows, plain and steady"),
+    choice("umbriel", "Umbriel", "A scrolling strip, tiles or stacks"),
+    choice("mango", "Mango", "Tiles windows, with many layouts"),
+    choice("labwc", "labwc", "Windows with title bars, to move freely"),
+    choice("i3", "i3", "Tiles windows, on X11"),
 ];
 pub const SHELLS: &[Choice] = &[
     choice("waybar", "Waybar", "A bar, styled with CSS"),
@@ -61,6 +65,8 @@ pub const SHELLS: &[Choice] = &[
         "Noctalia",
         "A finished shell, with its own launcher and notifications",
     ),
+    choice("ironbar", "Ironbar", "A bar with pop-ups, styled with CSS"),
+    choice("polybar", "Polybar", "The usual bar for X11"),
     choice(NONE, "Nothing", "Only windows and wallpaper"),
 ];
 /// Shapes of the Waybar bar.
@@ -224,20 +230,65 @@ pub fn installed() -> BTreeSet<&'static str> {
         .collect()
 }
 
+/// Whether a program works with this window manager.
+pub fn suits(compositor: &str, id: &str) -> bool {
+    let display = |id: &str| adapter::get(id)?.tool.display;
+    let session = adapter::get(compositor).and_then(|a| Some(a.session.as_ref()?.display));
+    let right_one = display(id).is_none_or(|d| Some(d) == session);
+    right_one
+        && match id {
+            // It shows workspaces on these only.
+            "ironbar" => ["niri", "hyprland", "sway"].contains(&compositor),
+            // The starting bar asks for workspaces in a way that X11 does not have.
+            "quickshell" => session == Some(Display::Wayland),
+            _ => true,
+        }
+}
+
 impl Plan {
     /// The usual choices, but with programs that are there already where that is possible.
     pub fn suited(installed: &BTreeSet<&str>) -> Self {
+        let there = COMPOSITORS.iter().find(|c| installed.contains(c.id));
+        Self::suited_to(there.unwrap_or(&COMPOSITORS[0]).id, installed)
+    }
+
+    /// The same, for this window manager.
+    pub fn suited_to(compositor: &str, installed: &BTreeSet<&str>) -> Self {
         let pick = |all: &[Choice]| {
-            let there = all.iter().find(|c| installed.contains(c.id));
-            there.unwrap_or(&all[0]).id.to_owned()
+            let mut all = all.iter().filter(|c| suits(compositor, c.id));
+            let first = all.next().expect("there is one for each");
+            let found = [first].into_iter().chain(all);
+            let there = found.into_iter().find(|c| installed.contains(c.id));
+            there.unwrap_or(first).id.to_owned()
         };
-        Plan {
-            compositor: pick(COMPOSITORS),
+        let mut plan = Plan {
+            compositor: compositor.to_owned(),
             launcher: pick(LAUNCHERS),
             notifications: pick(NOTIFICATIONS),
             terminal: pick(TERMINALS),
             ..Plan::default()
+        };
+        plan.settle();
+        plan
+    }
+
+    /// Replaces what does not work with the window manager by the first thing that does.
+    pub fn settle(&mut self) {
+        for (now, all) in [
+            (&mut self.shell, SHELLS),
+            (&mut self.launcher, LAUNCHERS),
+            (&mut self.notifications, NOTIFICATIONS),
+            (&mut self.terminal, TERMINALS),
+        ] {
+            if !suits(&self.compositor, now) {
+                let other = all.iter().find(|c| suits(&self.compositor, c.id));
+                other.expect("there is one for each").id.clone_into(now);
+            }
         }
+    }
+
+    fn is_x11(&self) -> bool {
+        self.compositor == "i3"
     }
 
     /// Whether the shell shows notifications and starts apps by itself.
@@ -284,6 +335,22 @@ impl Plan {
                 let ids: Vec<_> = all.iter().map(|c| c.id).collect();
                 return Err(Error::new(format!(
                     "`{now}` is not a {what} to start with. There are {}",
+                    ids.join(", ")
+                )));
+            }
+        }
+        for (now, all) in [
+            (&self.shell, SHELLS),
+            (&self.launcher, LAUNCHERS),
+            (&self.notifications, NOTIFICATIONS),
+            (&self.terminal, TERMINALS),
+        ] {
+            if !suits(&self.compositor, now) {
+                let others = all.iter().filter(|c| suits(&self.compositor, c.id));
+                let ids: Vec<_> = others.map(|c| c.id).collect();
+                return Err(Error::new(format!(
+                    "`{now}` does not work with `{}`. Choose from {}",
+                    self.compositor,
                     ids.join(", ")
                 )));
             }
@@ -492,14 +559,17 @@ const LARGEST: u64 = 40 << 20;
 
 /// Puts the wallpaper in the package, and gives its path there. None if it is only a colour.
 fn wallpaper(dir: &Path, plan: &Plan) -> Result<Option<String>> {
-    if plan.picture.is_none() && plan.wallpaper == "plain" {
+    let plain = plan.picture.is_none() && plan.wallpaper == "plain";
+    if plain && !plan.is_x11() {
         return Ok(None);
     }
     let put = |name: &str| (format!("files/{name}"), dir.join("files").join(name));
     fs::create_dir_all(dir.join("files")).doing("create", dir)?;
     let Some(from) = &plan.picture else {
         let (name, to) = put("wallpaper.png");
-        let picture = paint(plan, 2560, 1440);
+        // On X11 even one colour has to be a picture.
+        let (width, height) = if plain { (16, 9) } else { (2560, 1440) };
+        let picture = paint(plan, width, height);
         picture
             .save(&to)
             .map_err(|e| Error::new(format!("cannot write {}: {e}", to.display())))?;
@@ -572,6 +642,7 @@ fn values(plan: &Plan) -> BTreeMap<String, String> {
     let mono = plan.font != "inter";
     let floats = ["floating", "islands"].contains(&plan.bar.as_str());
     let (radius, gap) = (plan.corners, plan.gaps);
+    let manager = manager(&plan.compositor);
     for (name, value) in [
         ("radius", radius.to_string()),
         ("radius.inner", radius.saturating_sub(4).to_string()),
@@ -591,22 +662,24 @@ fn values(plan: &Plan) -> BTreeMap<String, String> {
         ),
         ("terminal", plan.terminal.clone()),
         ("scheme", scheme(set).into()),
-        ("workspaces", format!("{}/workspaces", plan.compositor)),
-        (
-            "number",
-            if plan.compositor == "niri" {
-                "{index}"
-            } else {
-                "{name}"
-            }
-            .into(),
-        ),
+        ("workspaces", manager.workspaces.into()),
+        ("number", manager.number.into()),
         (
             "active",
             if plan.compositor == "sway" {
                 "focused"
             } else {
                 "active"
+            }
+            .into(),
+        ),
+        (
+            "click",
+            // The others do this by themselves.
+            if ["mango", "labwc"].contains(&plan.compositor.as_str()) {
+                ", \"on-click\": \"activate\""
+            } else {
+                ""
             }
             .into(),
         ),
@@ -705,17 +778,23 @@ fn keys(plan: &Plan) -> Vec<(&'static str, &'static str, Vec<&str>)> {
 fn binds(plan: &Plan) -> String {
     let line = |(key, _, command): (&str, &str, Vec<&str>)| {
         let words = command.join(" ");
+        let small = if key.len() == 1 {
+            key.to_lowercase()
+        } else {
+            key.into()
+        };
         match plan.compositor.as_str() {
             "niri" => format!("    Mod+{key} {{ spawn \"{}\"; }}", command.join("\" \"")),
             "hyprland" => format!("hl.bind(mod .. \" + {key}\", hl.dsp.exec_cmd(\"{words}\"))"),
-            _ => {
-                let key = if key.len() == 1 {
-                    key.to_lowercase()
-                } else {
-                    key.into()
-                };
-                format!("bindsym $mod+{key} exec {words}")
+            "umbriel" => {
+                format!("\"Mod+{key}\" = {{ action = \"spawn {words}\", repeat = false }}")
             }
+            "mango" => format!("bindn=SUPER,{small},spawn,{words}"),
+            "labwc" => format!(
+                "    <keybind key=\"W-{small}\"><action name=\"Execute\" command=\"{words}\" /></keybind>"
+            ),
+            "i3" => format!("bindsym $mod+{small} exec --no-startup-id {words}"),
+            _ => format!("bindsym $mod+{small} exec {words}"),
         }
     };
     let lines: Vec<_> = keys(plan).into_iter().map(line).collect();
@@ -769,6 +848,7 @@ pub fn write(dir: &Path, plan: &Plan) -> Result<()> {
     let short = id.split_once('/').map_or(id.as_str(), |(_, n)| n);
     let set = plan.set();
     let mut values = values(plan);
+    let manager = manager(&plan.compositor);
     let text = |t: &str| toml_edit::Value::from(t).to_string();
     let called = |all: &[Choice], id: &str| {
         let found = all.iter().find(|c| c.id == id);
@@ -795,28 +875,13 @@ pub fn write(dir: &Path, plan: &Plan) -> Result<()> {
         parts.join(", "),
     );
     let mut table = String::new();
-    let full = if plan.compositor == "niri" {
-        "Full width"
-    } else {
-        "Fullscreen"
-    };
     let own = keys(plan);
     let own = own.iter().map(|(key, does, _)| (*key, *does));
-    for (key, does) in own.chain([
-        ("Q", "Close window"),
-        ("arrows", "Move between windows"),
-        ("Shift+arrows", "Move the window"),
-        ("1 to 5", "Go to a workspace"),
-        ("Shift+1 to 5", "Send the window there"),
-        ("F", full),
-        ("V", "Float the window"),
-        ("Shift+E", "Log out"),
-    ]) {
+    for (key, does) in own.chain(manager.keys.iter().copied()).chain(KEYS) {
         let _ = writeln!(table, "| Super+{key} | {does} |");
     }
-    if plan.compositor == "sway" {
-        // The others notice changes by themselves.
-        table += "| Super+Shift+C | Read the Sway config again |\n";
+    if manager.reloads {
+        table += "| Super+Shift+C | Read the window manager's config again |\n";
     }
     values.insert("keys".into(), table);
     values.insert("name".into(), name.clone());
@@ -839,16 +904,28 @@ pub fn write(dir: &Path, plan: &Plan) -> Result<()> {
     };
     put(&["README.md"], "README.md")?;
 
-    let (config, versions, local) = match plan.compositor.as_str() {
-        "niri" => ("niri/config.kdl", ">=25.11", ("machine.kdl", NIRI_LOCAL)),
-        "hyprland" => ("hypr/hyprland.lua", ">=0.55", ("machine.lua", HYPR_LOCAL)),
-        _ => ("sway/config", "", ("machine", SWAY_LOCAL)),
+    for file in manager.files {
+        put(&[file], &format!("files/{file}"))?;
+    }
+    let versions = match manager.versions {
+        ("", _) => String::new(),
+        (range, "") => format!("versions = \"{range}\"\n"),
+        (range, why) => format!("versions = \"{range}\"  # {why}\n"),
     };
-    put(&[config], &format!("files/{config}"))?;
-    let versions = match plan.compositor.as_str() {
-        "niri" => format!("versions = \"{versions}\"  # the first with `include`\n"),
-        "hyprland" => format!("versions = \"{versions}\"  # the first with Lua configs\n"),
-        _ => String::new(),
+    let files: Vec<_> = manager
+        .files
+        .iter()
+        .map(|f| {
+            // Only the ones that lead to the user's own file.
+            let from = TEMPLATES.get_file(f).and_then(|f| f.contents_utf8());
+            let own = from.is_some_and(|t| t.contains("@DONBURI_LOCAL@"));
+            let template = if own { ", template = true" } else { "" };
+            format!("{{ source = \"files/{f}\", target = \"{{config}}/{f}\"{template} }}")
+        })
+        .collect();
+    let files = match files.as_slice() {
+        [one] => format!("[{one}]"),
+        many => format!("[\n  {},\n]", many.join(",\n  ")),
     };
 
     let mut components = String::new();
@@ -886,6 +963,18 @@ pub fn write(dir: &Path, plan: &Plan) -> Result<()> {
             components += &format!(
                 "# Also shows notifications and starts apps.\n[components.noctalia]\nversions = \">=5\"\n{}\n",
                 map("noctalia")
+            );
+        }
+        "ironbar" => {
+            put(&["ironbar/config.toml"], "files/ironbar/config.toml")?;
+            put(&["ironbar/style.css"], "files/ironbar/style.css")?;
+            components += &format!("[components.ironbar]\n{}\n", map("ironbar"));
+        }
+        "polybar" => {
+            put(&["polybar/config.ini"], "files/polybar/config.ini")?;
+            components += &format!(
+                "[components.polybar]\nversions = \">=3.7\"  # the first with the tray as a module\n{}\n",
+                map("polybar")
             );
         }
         _ => {}
@@ -928,13 +1017,22 @@ pub fn write(dir: &Path, plan: &Plan) -> Result<()> {
         plan.terminal,
         map(&plan.terminal)
     );
-    components += "[components.swaybg]\nstart = \"session\"\n";
+    if plan.is_x11() {
+        put(&["picom/picom.conf"], "files/picom/picom.conf")?;
+        components += &format!("[components.picom]\n{}\n", map("picom"));
+    }
+    let (painter, options) = if plan.is_x11() {
+        ("feh", "\"--no-fehbg\", \"--bg-fill\"")
+    } else {
+        ("swaybg", "\"-m\", \"fill\", \"-i\"")
+    };
+    components += &format!("[components.{painter}]\nstart = \"session\"\n");
     components += &match wallpaper(dir, plan)? {
         Some(file) => {
             let kind = file.rsplit('.').next().unwrap_or("png");
             let target = format!("{{data}}/backgrounds/{short}.{kind}");
             format!(
-                "command = [\"swaybg\", \"-m\", \"fill\", \"-i\", \"{target}\"]\nfiles = [{{ source = \"{file}\", target = \"{target}\" }}]\n"
+                "command = [\"{painter}\", {options}, \"{target}\"]\nfiles = [{{ source = \"{file}\", target = \"{target}\" }}]\n"
             )
         }
         None => format!("command = [\"swaybg\", \"-c\", \"{}\"]\n", set.background),
@@ -981,6 +1079,35 @@ pub fn write(dir: &Path, plan: &Plan) -> Result<()> {
         ["brightnessctl"; 4],
     );
 
+    match plan.compositor.as_str() {
+        "labwc" => need(
+            "wlr-randr",
+            "Size and place of monitors",
+            true,
+            ["wlr-randr"; 4],
+        ),
+        "i3" => {
+            need(
+                "xorg-server",
+                "Shows everything on X11",
+                false,
+                [
+                    "xorg-server",
+                    "xserver-xorg",
+                    "xserver-xorg",
+                    "xorg-x11-server-Xorg",
+                ],
+            );
+            need(
+                "xinit",
+                "Starts X11 where the login screen does not",
+                true,
+                ["xorg-xinit", "xinit", "xinit", "xorg-x11-xinit"],
+            );
+        }
+        _ => {}
+    }
+
     let palette: Vec<_> = ["background", "surface", "text", "accent"]
         .iter()
         .map(|c| format!("{c} = \"{}\"", values[*c]))
@@ -1000,7 +1127,7 @@ tags = ["{scheme}"]
 
 [environment]
 compositor = "{compositor}"
-{versions}files = [{{ source = "files/{config}", target = "{{config}}/{config}", template = true }}]
+{versions}files = {files}
 
 {components}
 [appearance]
@@ -1025,13 +1152,159 @@ default = '''
         compositor = plan.compositor,
         font = font(plan),
         palette = palette.join(", "),
-        file = local.0,
-        default = local.1,
+        file = manager.local.0,
+        default = manager.local.1,
     );
     let file = dir.join("donburi.toml");
     fs::write(&file, manifest).doing("write", &file)
 }
 
+/// What a window manager needs beside its template.
+struct Manager {
+    /// Its templates, the main one first.
+    files: &'static [&'static str],
+    /// Versions the templates are for, and why.
+    versions: (&'static str, &'static str),
+    /// The file for the user's own computer, and what is in it at first.
+    local: (&'static str, &'static str),
+    /// Waybar's module for it, and what a button in it shows.
+    workspaces: &'static str,
+    number: &'static str,
+    /// Keys that not every one has, with Super.
+    keys: &'static [(&'static str, &'static str)],
+    /// Whether it has to be told that its config has changed.
+    reloads: bool,
+}
+
+/// Keys that all of them have, with Super.
+const KEYS: [(&str, &str); 4] = [
+    ("Q", "Close window"),
+    ("1 to 5", "Go to a workspace"),
+    ("Shift+1 to 5", "Send the window there"),
+    ("Shift+E", "Log out"),
+];
+const TILES: [(&str, &str); 4] = [
+    ("arrows", "Move between windows"),
+    ("Shift+arrows", "Move the window"),
+    ("V", "Float the window"),
+    ("F", "Fullscreen"),
+];
+
+fn manager(id: &str) -> Manager {
+    match id {
+        "niri" => Manager {
+            files: &["niri/config.kdl"],
+            versions: (">=25.11", "the first with `include`"),
+            local: ("machine.kdl", NIRI_LOCAL),
+            workspaces: "niri/workspaces",
+            number: "{index}",
+            keys: &[TILES[0], TILES[1], TILES[2], ("F", "Full width")],
+            reloads: false,
+        },
+        "hyprland" => Manager {
+            files: &["hypr/hyprland.lua"],
+            versions: (">=0.55", "the first with Lua configs"),
+            local: ("machine.lua", HYPR_LOCAL),
+            workspaces: "hyprland/workspaces",
+            number: "{name}",
+            keys: &TILES,
+            reloads: false,
+        },
+        "umbriel" => Manager {
+            files: &["umbriel/config.toml"],
+            versions: (">=1.0", ""),
+            local: ("machine.toml", UMBRIEL_LOCAL),
+            workspaces: "umbriel/workspaces",
+            number: "{index}",
+            keys: &[
+                TILES[0],
+                TILES[1],
+                TILES[2],
+                TILES[3],
+                ("O", "Overview"),
+                ("K", "Show the keys"),
+            ],
+            reloads: false,
+        },
+        "mango" => Manager {
+            files: &["mango/config.conf"],
+            versions: (">=0.18", "the first with these names for its settings"),
+            local: ("machine.conf", MANGO_LOCAL),
+            workspaces: "mango/workspaces",
+            number: "{index}",
+            keys: &[
+                TILES[0],
+                TILES[1],
+                TILES[2],
+                TILES[3],
+                ("O", "Overview"),
+                ("L", "Next layout"),
+            ],
+            reloads: true,
+        },
+        "labwc" => Manager {
+            files: &[
+                "labwc/rc.xml",
+                "labwc/themerc-override",
+                "labwc/environment",
+                "labwc/autostart",
+            ],
+            versions: (">=0.8.3", "the first that tells bars about workspaces"),
+            local: ("machine.sh", LABWC_LOCAL),
+            workspaces: "ext/workspaces",
+            number: "{name}",
+            keys: &[
+                (
+                    "drag",
+                    "Move the window, or resize it with the right button",
+                ),
+                ("left, right or down", "Put the window on that half"),
+                ("up", "Maximize the window"),
+                ("Shift+arrows", "Move the window to that edge"),
+                ("F", "Fullscreen"),
+            ],
+            reloads: true,
+        },
+        "i3" => Manager {
+            files: &["i3/config"],
+            versions: (">=4.22", "the first with gaps"),
+            local: ("machine", I3_LOCAL),
+            workspaces: "",
+            number: "",
+            keys: &TILES,
+            reloads: true,
+        },
+        _ => Manager {
+            files: &["sway/config"],
+            versions: ("", ""),
+            local: ("machine", SWAY_LOCAL),
+            workspaces: "sway/workspaces",
+            number: "{name}",
+            keys: &TILES,
+            reloads: true,
+        },
+    }
+}
+
+const UMBRIEL_LOCAL: &str = r#"# Run `umbriel outputs` for names, then for example:
+# [output.DP-1]
+# mode = "2560x1440@144"
+# scale = 1.0
+# [input.keyboard]
+# layout = "us"
+"#;
+const MANGO_LOCAL: &str = r"# Run `wlr-randr` for names, then for example:
+# monitor_rule=name:^DP-1$,width:2560,height:1440,refresh:144,x:0,y:0,scale:1
+# xkb_rules_layout=us
+";
+const LABWC_LOCAL: &str = r"# A shell script. Run `wlr-randr` for names, then for example:
+# wlr-randr --output DP-1 --mode 2560x1440@144Hz --scale 1
+# The keyboard layout is in labwc/environment, beside rc.xml.
+";
+const I3_LOCAL: &str = r"# Run `xrandr` for names, then for example:
+# exec --no-startup-id xrandr --output DP-1 --mode 2560x1440 --rate 144
+# exec --no-startup-id setxkbmap us
+";
 const NIRI_LOCAL: &str = r#"// Run `niri msg outputs` for names, then for example:
 // output "DP-1" {
 //     mode "2560x1440@144"
@@ -1179,6 +1452,10 @@ mod tests {
                 for launcher in LAUNCHERS {
                     for notifications in NOTIFICATIONS {
                         for terminal in TERMINALS {
+                            let all = [shell, launcher, notifications, terminal];
+                            if !all.iter().all(|c| suits(compositor.id, c.id)) {
+                                continue;
+                            }
                             out.push(Plan {
                                 compositor: compositor.id.into(),
                                 shell: shell.id.into(),
@@ -1195,7 +1472,7 @@ mod tests {
         }
         for bar in BARS {
             for font in FONTS {
-                for compositor in COMPOSITORS {
+                for compositor in COMPOSITORS.iter().filter(|c| suits(c.id, "waybar")) {
                     out.push(Plan {
                         bar: bar.id.into(),
                         font: font.id.into(),
@@ -1238,8 +1515,53 @@ mod tests {
             }
         }
         for c in COMPOSITORS {
-            assert!(adapters[c.id].config.iter().any(|f| f.wrapper.is_some()));
+            let a = &adapters[c.id];
+            let startup = a.session.as_ref().unwrap().startup.is_some();
+            assert!(startup || a.config.iter().any(|f| f.wrapper.is_some()));
+            assert!(a.direct.is_some(), "{}", c.id);
+            assert_eq!(
+                manager(c.id).files[0],
+                a.config[0].file.replace("{config}/", "")
+            );
         }
+    }
+
+    #[test]
+    fn what_does_not_fit_the_window_manager_is_replaced() {
+        for c in COMPOSITORS {
+            for from in COMPOSITORS {
+                let mut plan = Plan {
+                    compositor: c.id.into(),
+                    ..Plan::suited_to(from.id, &BTreeSet::from(["foot", "mako", "wofi"]))
+                };
+                plan.settle();
+                plan.name = "x".into();
+                plan.check().unwrap();
+            }
+        }
+        let i3 = Plan::suited_to("i3", &BTreeSet::from(["waybar", "foot", "dunst"]));
+        let got = [&i3.shell, &i3.launcher, &i3.notifications, &i3.terminal];
+        assert_eq!(got, ["polybar", "rofi", "dunst", "kitty"]);
+        let wrong = Plan {
+            shell: "waybar".into(),
+            ..i3
+        };
+        let error = wrong.check().unwrap_err().to_string();
+        assert!(error.contains("polybar, none"), "{error}");
+    }
+
+    #[test]
+    fn i3_gets_a_picture_even_for_one_colour() {
+        let (_home, store) = home();
+        let plan = Plan {
+            wallpaper: "plain".into(),
+            name: "One".into(),
+            ..Plan::suited_to("i3", &BTreeSet::new())
+        };
+        let made = create(&store, &plan).unwrap();
+        let picture = image::open(made.env.dir.join("live/data/backgrounds/one.png")).unwrap();
+        assert_eq!(picture.width(), 16);
+        assert!(made.env.manifest.components.contains_key("picom"));
     }
 
     #[test]

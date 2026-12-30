@@ -9,6 +9,10 @@ kind = "component"
 provides = ["bar"]
 display = "wayland"
 default-start = "session"
+notes = [
+  "Its workspaces module works on Sway, Hyprland and niri only.",
+  "It has no style of its own. Without a style.css it looks like the GTK theme.",
+]
 
 [detect]
 binaries = ["ironbar"]

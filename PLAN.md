@@ -28,11 +28,11 @@ library sits under a CLI and an iced GUI.
 
 1. **Formats and core**
    - [x] Package and adapter formats, checker, generated docs and schemas
-   - [x] 56 adapters
+   - [x] 58 adapters
    - [x] Storage, linking, backup, rollback, recovery after a crash
    - [x] Turning components on and off
 2. **Sessions**
-   - [x] `donburi session` on Hyprland, niri and Sway, with components started and stopped
+   - [x] `donburi session` on Hyprland, niri, Sway, Umbriel, Mango, labwc and i3, with components started and stopped
    - [x] Themes, fonts and cursors set for the session and returned after it
    - [x] Login entries, added and removed with the user's password, and recovery after a crash
    - [ ] Changing environment live during a session, or restarting into another compositor
@@ -49,7 +49,12 @@ library sits under a CLI and an iced GUI.
    - [x] Saying by itself when there is a newer version in the pantry
    - [x] Containers that check package names on seven distributions
    - [ ] The same for Gentoo, Nix and the AUR
-4. **More sessions**: Umbriel, i3 on a real X server
+4. **More sessions**
+   - [x] Umbriel, Mango and labwc
+   - [x] i3, with an X server started where the login screen does not
+   - [ ] Trying i3 on real screens, not only on a virtual one
+   - [ ] Wayfire and River, which cannot include a file or be told to start one command
+   - [ ] bspwm, Openbox, herbstluftwm, awesome, Qtile
 5. **GUI** in iced
    - [x] List, details, parts on and off, programs needed, import, copy, export, login entry, use
    - [x] Starting a new rice from choices, or from one that is there, with a drawing of it

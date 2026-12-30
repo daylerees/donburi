@@ -7,7 +7,7 @@
   "modules-left": ["<<workspaces>>"],
   "modules-center": ["clock"],
   "modules-right": ["pulseaudio", "network", "battery", "tray"],
-  "<<workspaces>>": { "format": "<<number>>" },
+  "<<workspaces>>": { "format": "<<number>>"<<click>> },
   "clock": { "format": "{:%a %d %b  %H:%M}" },
   "pulseaudio": { "format": "vol {volume}%", "format-muted": "muted" },
   "network": { "format-wifi": "wifi", "format-ethernet": "wired", "format-disconnected": "offline" },

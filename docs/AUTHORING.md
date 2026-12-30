@@ -4,8 +4,8 @@ This guide is for people and language models. `donburi docs` prints it together 
 key's reference and the list of known programs, so one command gives a model all it needs.
 
 > **Status:** this early version checks, imports and exports packages, and runs them as login
-> sessions on Hyprland, niri and Sway. It does not yet install programs by itself. The format may
-> still change before 1.0.
+> sessions on Hyprland, niri, Sway, Umbriel, Mango, labwc and i3. It does not yet install programs
+> by itself. The format may still change before 1.0.
 
 ## What a package is
 

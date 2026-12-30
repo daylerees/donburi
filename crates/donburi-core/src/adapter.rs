@@ -139,6 +139,10 @@ pub struct Session {
     pub command: Vec<String>,
     /// Command to use where systemd is not running, if `command` needs it.
     pub command_without_systemd: Option<Vec<String>>,
+    /// Arguments that make it run a command once it has started, with `{command}` where the
+    /// command goes, for example `["-s", "{command}"]`. This is how components start. Leave it out
+    /// if there is no such option, and give the config a `wrapper` instead.
+    pub startup: Option<Vec<String>>,
     /// Value for `XDG_CURRENT_DESKTOP`.
     pub desktop_name: String,
 }
@@ -177,7 +181,7 @@ pub struct Config {
     /// Compositors only: contents of a small config that includes the package's config, then runs
     /// a command once at startup. `{path}` is the package's config and `{command}` the command.
     /// Donburi writes it beside the config and starts the compositor with it, which is how
-    /// components start. A Donburi session is not possible without it.
+    /// components start. A Donburi session needs either this or `session.startup`.
     pub wrapper: Option<String>,
 }
 
@@ -244,9 +248,15 @@ static BUILT_IN: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/../../adapters");
 /// # Panics
 /// If a shipped adapter is invalid. The tests load them all, so a release cannot contain one.
 pub fn built_in() -> BTreeMap<String, Adapter> {
-    static ALL: LazyLock<BTreeMap<String, Adapter>> = LazyLock::new(read_built_in);
     ALL.clone()
 }
+
+/// One of them.
+pub fn get(id: &str) -> Option<&'static Adapter> {
+    ALL.get(id)
+}
+
+static ALL: LazyLock<BTreeMap<String, Adapter>> = LazyLock::new(read_built_in);
 
 fn read_built_in() -> BTreeMap<String, Adapter> {
     BUILT_IN

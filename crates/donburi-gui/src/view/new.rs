@@ -62,7 +62,7 @@ impl App {
             column![
                 text("New rice").size(26).font(bold()),
                 name,
-                small("It gets its own entry on the login screen, for which you may be asked for your password. Log out and choose it there to work on it."),
+                small("It goes on the login screen, for which you may be asked for your password. Choose it there to work on it."),
                 about.map(small),
                 space().height(Fill),
                 self.answers("Make it", Look::Main, ready),
@@ -230,6 +230,7 @@ impl App {
     fn with(&self, change: impl FnOnce(&mut Plan)) -> Option<Message> {
         let mut plan = Box::new(self.begin.plan.clone());
         change(&mut plan);
+        plan.settle();
         self.free(Message::Plan(plan))
     }
 
@@ -240,10 +241,18 @@ impl App {
         now: &str,
         set: fn(&mut Plan, String),
     ) -> View<'a> {
-        let each = all.iter().map(|c| -> View<'a> {
+        let manager = &self.begin.plan.compositor;
+        let card = |c: &'static Choice| -> View<'a> {
             let chosen = c.id == now;
+            // A window manager can always be chosen, and the rest follows it.
+            let works = starter::COMPOSITORS.contains(c) || starter::suits(manager, c.id);
             let here = self.begin.installed.as_ref().map(|i| i.contains(c.id));
             let state = match here {
+                _ if !works => {
+                    let name = starter::COMPOSITORS.iter().find(|m| m.id == manager);
+                    let says = format!("Not with {}", name.map_or("this", |m| m.name));
+                    Some(text(says).style(style::words(style::quiet_ink)))
+                }
                 Some(true) => Some(text("Installed").style(style::words(style::good_ink))),
                 Some(false) if c.id != starter::NONE => {
                     Some(text("Not installed").style(style::words(style::quiet_ink)))
@@ -268,10 +277,16 @@ impl App {
             .height(116)
             .padding([13, 15])
             .style(style::option(chosen))
-            .on_press_maybe(self.with(|p| set(p, c.id.into())))
+            .on_press_maybe(self.with(|p| set(p, c.id.into())).filter(|_| works))
             .into()
+        };
+        // Rows of the same width, with empty places at the end of the last one.
+        let across = if all.len() == 6 { 3 } else { 4.min(all.len()) };
+        let rows = all.chunks(across).map(|some| -> View<'a> {
+            let empty = (some.len()..across).map(|_| space().width(Fill).into());
+            row(some.iter().map(card).chain(empty)).spacing(GAP).into()
         });
-        row(each).spacing(GAP).into()
+        column(rows).spacing(GAP).into()
     }
 
     fn pills<'a>(
@@ -422,10 +437,5 @@ fn missing(
         .filter(|c| c.id != starter::NONE && !installed.contains(c.id))
         .map(|c| c.name)
         .collect();
-    (!names.is_empty()).then(|| {
-        format!(
-            "Not installed here yet: {}. Its page gives you the command for that.",
-            names.join(", ")
-        )
-    })
+    (!names.is_empty()).then(|| format!("Not installed yet: {}.", names.join(", ")))
 }

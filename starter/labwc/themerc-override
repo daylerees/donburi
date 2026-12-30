@@ -1,0 +1,25 @@
+# Every key: `man labwc-theme`
+border.width: <<border>>
+window.active.border.color: <<accent>>
+window.inactive.border.color: <<surface>>
+window.titlebar.padding.width: 6
+window.titlebar.padding.height: 2
+window.active.title.bg.color: <<background>>
+window.inactive.title.bg.color: <<background>>
+window.active.label.text.color: <<text>>
+window.inactive.label.text.color: <<dim>>
+window.active.button.unpressed.image.color: <<text>>
+window.inactive.button.unpressed.image.color: <<dim>>
+window.button.hover.bg.color: <<surface>>
+window.button.hover.bg.corner-radius: <<radius.inner>>
+menu.border.color: <<accent>>
+menu.items.bg.color: <<background>>
+menu.items.text.color: <<text>>
+menu.items.active.bg.color: <<accent>>
+menu.items.active.text.color: <<on>>
+menu.separator.color: <<surface>>
+menu.title.bg.color: <<surface>>
+menu.title.text.color: <<text>>
+osd.bg.color: <<background>>
+osd.border.color: <<accent>>
+osd.label.text.color: <<text>>

@@ -322,3 +322,21 @@ fn programs_for_another_display_system_are_errors() {
     Fixture::new("display", &with("[components.polybar]\n"), &[SWAY])
         .finds("Polybar only works on X11, and sway is for Wayland");
 }
+
+#[test]
+fn every_line_of_a_startup_script_is_shown() {
+    let manifest = BASE
+        .replace("files/sway", "files/labwc")
+        .replace("{config}/sway", "{config}/labwc")
+        .replace("\"sway\"", "\"labwc\"");
+    let script = "# hello\n\nwaybar &\n";
+    let files = [
+        ("files/labwc/rc.xml", "<labwc_config />"),
+        ("files/labwc/autostart", script),
+    ];
+    let p = Fixture::new("script", &manifest, &files);
+    let manifest = check::check(&p.0, false).manifest.unwrap();
+    let found = check::autostart(&manifest, &p.0, &donburi_core::adapter::built_in());
+    let lines: Vec<_> = found.iter().map(|l| (l.line, l.text.as_str())).collect();
+    assert_eq!(lines, [(3, "waybar &")]);
+}

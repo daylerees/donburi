@@ -230,6 +230,10 @@ pub(crate) fn autostart_in(path: &Path, adapter: &Adapter) -> Vec<Autostart> {
         let made_for_it = ["autostart", "startup", "execs"]
             .iter()
             .any(|n| name.contains(n));
+        // labwc and Openbox run these as scripts, so every line in them counts.
+        let script = full
+            .file_name()
+            .is_some_and(|n| ["autostart", "shutdown", "xinitrc"].iter().any(|s| n == *s));
         for (n, line) in text.lines().enumerate().filter(|(_, l)| !is_comment(l)) {
             let line = line.trim();
             // Sway and i3 use the same word for a key, which starts nothing until it is pressed.
@@ -240,7 +244,8 @@ pub(crate) fn autostart_in(path: &Path, adapter: &Adapter) -> Vec<Autostart> {
                 && words
                     .iter()
                     .any(|w| line.starts_with(*w) || line.contains(&format!(" {w}")));
-            if starts || (made_for_it && line.contains(['"', '\''])) {
+            if starts || (script && !line.is_empty()) || (made_for_it && line.contains(['"', '\'']))
+            {
                 out.push(Autostart {
                     file: file.display().to_string(),
                     line: n + 1,
@@ -362,6 +367,10 @@ pub fn check_adapter(a: &Adapter) -> Vec<String> {
         if a.direct.is_none() {
             out.push("a wrapper is only useful with a [direct] table".into());
         }
+    }
+    let startup = a.session.as_ref().and_then(|s| s.startup.as_ref());
+    if startup.is_some_and(|all| !all.iter().any(|w| w.contains("{command}"))) {
+        out.push("session.startup needs {command}".into());
     }
     let c = &a.commands;
     for command in [&c.start, &c.reload, &c.check, &c.stop]

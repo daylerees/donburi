@@ -364,6 +364,16 @@
             "type": "string"
           }
         },
+        "startup": {
+          "description": "Arguments that make it run a command once it has started, with `{command}` where the\ncommand goes, for example `[\"-s\", \"{command}\"]`. This is how components start. Leave it out\nif there is no such option, and give the config a `wrapper` instead.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
         "desktop-name": {
           "description": "Value for `XDG_CURRENT_DESKTOP`.",
           "type": "string"
@@ -426,7 +436,7 @@
           "default": []
         },
         "wrapper": {
-          "description": "Compositors only: contents of a small config that includes the package's config, then runs\na command once at startup. `{path}` is the package's config and `{command}` the command.\nDonburi writes it beside the config and starts the compositor with it, which is how\ncomponents start. A Donburi session is not possible without it.",
+          "description": "Compositors only: contents of a small config that includes the package's config, then runs\na command once at startup. `{path}` is the package's config and `{command}` the command.\nDonburi writes it beside the config and starts the compositor with it, which is how\ncomponents start. A Donburi session needs either this or `session.startup`.",
           "type": [
             "string",
             "null"

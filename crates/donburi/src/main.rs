@@ -79,7 +79,11 @@ fn ids(all: &'static [starter::Choice]) -> PossibleValuesParser {
 
 impl Choices {
     fn plan(self, name: String) -> Plan {
-        let usual = Plan::suited(&starter::installed());
+        let here = starter::installed();
+        let usual = match &self.compositor {
+            Some(id) => Plan::suited_to(id, &here),
+            None => Plan::suited(&here),
+        };
         let wallpaper = self.wallpaper.unwrap_or(usual.wallpaper);
         let drawn = starter::WALLPAPERS.iter().any(|w| w.id == wallpaper);
         Plan {

@@ -814,6 +814,26 @@ fn a_complete_shell_needs_no_launcher() {
 }
 
 #[test]
+fn choices_follow_the_window_manager() {
+    let mut gui = Gui::new();
+    gui.click("New rice");
+    gui.click("Ironbar");
+    gui.click("i3");
+    assert!(gui.sees("Not with i3") && !gui.sees("Bar"));
+    let chosen = |gui: &Gui| {
+        let p = &gui.app.begin.plan;
+        [&p.shell, &p.launcher, &p.notifications].map(Clone::clone)
+    };
+    assert_eq!(chosen(&gui), ["polybar", "rofi", "dunst"]);
+    gui.click("Waybar");
+    assert_eq!(chosen(&gui)[0], "polybar", "it cannot be chosen");
+    gui.send(Message::Field("Old School".into()));
+    gui.click("Make it");
+    let entry = "system/xsessions/donburi-local-old-school.desktop";
+    assert!(gui.home.join(entry).exists());
+}
+
+#[test]
 fn a_new_rice_has_the_users_wallpaper() {
     let mut gui = Gui::new();
     let shot = gui.home.join("me.png");

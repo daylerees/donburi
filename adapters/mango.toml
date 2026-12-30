@@ -1,0 +1,44 @@
+format = 1
+
+[tool]
+id = "mango"
+name = "Mango"
+summary = "Wayland compositor with tags, many layouts and window effects."
+homepage = "https://github.com/mangowm/mango"
+kind = "compositor"
+notes = [
+  "Later lines win over earlier ones, so include local files last.",
+  "Version 0.18 renamed many keys, such as bordercolor to border_color. Set environment.versions.",
+  "It also reads config.toml, but only if there is no config.conf.",
+  "Workspaces are tags, numbered from 1. tag_num sets how many there are, up to 9.",
+]
+
+[detect]
+binaries = ["mango"]
+version = ["mango", "-v"]
+
+[session]
+display = "wayland"
+command = ["mango"]
+startup = ["-s", "{command}"]
+desktop-name = "mango"
+
+[[config]]
+file = "{config}/mango/config.conf"
+language = "ini"
+autostart = ["exec=", "exec_once="]
+include = "source={path}"
+
+[direct]
+arguments = ["-c", "{config-file}"]
+
+[commands]
+reload = ["mmsg", "dispatch", "reload_config"]
+check = ["mango", "-c", "{config-file}", "-p"]
+
+[packages]
+arch = ["mangowm"]
+fedora = ["mango"]
+void = ["mangowc"]
+nix = ["mango"]
+alpine = ["mangowm"]

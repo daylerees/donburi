@@ -1,0 +1,2 @@
+# Programs are started by Donburi, from donburi.toml. This is only for the computer itself.
+. "@DONBURI_LOCAL@/machine.sh"

@@ -4,9 +4,9 @@
 //! stays where it is. Only what cannot be pointed elsewhere is linked, until the session ends.
 //!
 //! Three processes are involved. `donburi session` starts the compositor, waits, and cleans up.
-//! The compositor, once ready, runs `donburi session-started` through a wrapper config, so that
-//! components inherit its display and control sockets. That process owns the components and
-//! stops them when told to.
+//! The compositor, once ready, runs `donburi session-started`, because of an argument or a wrapper
+//! config, so that components inherit its display and control sockets. That process owns the
+//! components and stops them when told to.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -326,7 +326,30 @@ fn version(adapter: &Adapter) -> Option<String> {
 struct Launch {
     command: Vec<String>,
     variables: BTreeMap<String, String>,
-    wrapper: (PathBuf, String),
+    /// A file to start the compositor with, if that is how it is told to start the components.
+    wrapper: Option<(PathBuf, String)>,
+}
+
+/// Whether it runs a window manager for X11, which needs an X server first.
+pub(crate) fn needs_x(env: &Env) -> Result<bool> {
+    let adapters = check::adapters(&env.dir.join("package"));
+    let adapter = compositor(&adapters, &env.manifest.environment.compositor)?;
+    let session = adapter.session.as_ref();
+    Ok(session.is_some_and(|s| s.display == Display::X11))
+}
+
+/// Becomes an X server that runs this session again, inside it.
+fn start_x(env: &Env, donburi: &Path) -> Error {
+    let Some(startx) = on_path("startx") else {
+        return Error::new(
+            "this window manager needs an X server, and `startx` is not installed. It is in a package called xinit or xorg-xinit",
+        );
+    };
+    let error = Command::new(startx)
+        .arg(donburi)
+        .args(["session", env.id()])
+        .exec();
+    Error::new(format!("cannot start an X server: {error}"))
 }
 
 fn prepare(env: &Env, paths: &Paths, donburi: &Path) -> Result<Launch> {
@@ -356,19 +379,10 @@ fn prepare(env: &Env, paths: &Paths, donburi: &Path) -> Result<Launch> {
             }
         }
     }
-    let wrapper = found
-        .config
-        .wrapper
-        .as_ref()
-        .filter(|_| adapter.direct.is_some())
-        .ok_or_else(|| {
-            Error::new(format!(
-                "Donburi sessions do not support {name} yet. `donburi switch` still links its files"
-            ))
-        })?;
-    if session.display == Display::X11 && std::env::var_os("DISPLAY").is_none() {
+    let wrapper = found.config.wrapper.as_ref();
+    if adapter.direct.is_none() || (wrapper.is_none() && session.startup.is_none()) {
         return Err(Error::new(format!(
-            "{name} needs an X server. Use its own login entry, from `donburi login-entry`"
+            "Donburi sessions do not support {name} yet. `donburi switch` still links its files"
         )));
     }
     let donburi = donburi.to_string_lossy();
@@ -381,17 +395,24 @@ fn prepare(env: &Env, paths: &Paths, donburi: &Path) -> Result<Launch> {
             "Donburi is at {donburi}. Move it to a path without spaces or symbols"
         )));
     }
-    let file = match found.file.extension() {
-        Some(e) => format!(".donburi-session.{}", e.to_string_lossy()),
-        None => ".donburi-session".into(),
-    };
-    let text = wrapper
-        .replace("{path}", &found.file.to_string_lossy())
-        .replace("{command}", &format!("{donburi} session-started"));
-    let wrapped = Found {
-        config: found.config,
-        file: found.file.with_file_name(file),
-        folder: found.folder,
+    let start = format!("{donburi} session-started");
+    let (wrapped, wrapper) = match wrapper.filter(|_| session.startup.is_none()) {
+        Some(wrapper) => {
+            let name = match found.file.extension() {
+                Some(e) => format!(".donburi-session.{}", e.to_string_lossy()),
+                None => ".donburi-session".into(),
+            };
+            let text = wrapper
+                .replace("{path}", &found.file.to_string_lossy())
+                .replace("{command}", &start);
+            let file = found.file.with_file_name(name);
+            let wrapped = Found {
+                file: file.clone(),
+                ..found
+            };
+            (wrapped, Some((file, text)))
+        }
+        None => (found, None),
     };
 
     let systemd = Path::new("/run/systemd/system").exists();
@@ -400,6 +421,8 @@ fn prepare(env: &Env, paths: &Paths, donburi: &Path) -> Result<Launch> {
         _ => session.command.clone(),
     };
     command.extend(wrapped.arguments(adapter, ""));
+    let startup = session.startup.iter().flatten();
+    command.extend(startup.map(|a| a.replace("{command}", &start)));
 
     let mut variables = placement(env, paths)?.variables;
     for (key, value) in adapter.direct.iter().flat_map(|d| &d.variables) {
@@ -419,11 +442,15 @@ fn prepare(env: &Env, paths: &Paths, donburi: &Path) -> Result<Launch> {
     );
     variables.insert("XDG_CURRENT_DESKTOP".into(), session.desktop_name.clone());
     variables.insert("XDG_SESSION_DESKTOP".into(), session.desktop_name.clone());
+    if session.display == Display::X11 {
+        // Login screens and consoles may have said something else.
+        variables.insert("XDG_SESSION_TYPE".into(), "x11".into());
+    }
     variables.insert(VARIABLE.into(), env.id().into());
     Ok(Launch {
         command,
         variables,
-        wrapper: (wrapped.file, text),
+        wrapper,
     })
 }
 
@@ -450,6 +477,9 @@ pub fn last(paths: &Paths) -> Option<String> {
 pub fn run(store: &Store, env: &Env, donburi: &Path) -> Result<()> {
     let paths = &store.paths;
     let launch = prepare(env, paths, donburi)?;
+    if std::env::var_os("DISPLAY").is_none() && needs_x(env)? {
+        return Err(start_x(env, donburi));
+    }
     let _lock = lock(paths)?.ok_or_else(|| Error::new("a Donburi session is already running"))?;
     // Before anything changes, so that a request to stop is never missed.
     let signals = Signals::new([SIGCHLD, SIGTERM, SIGINT, SIGHUP])
@@ -458,8 +488,9 @@ pub fn run(store: &Store, env: &Env, donburi: &Path) -> Result<()> {
     clean_up(store)?; // left by a session that crashed
     Switcher::open(store.clone())?.begin_session(env)?;
     let result = (|| {
-        let (file, text) = &launch.wrapper;
-        fs::write(file, text).doing("write", file)?;
+        if let Some((file, text)) = &launch.wrapper {
+            fs::write(file, text).doing("write", file)?;
+        }
         let last = paths.records().join("last-session");
         fs::write(&last, env.id()).doing("write", &last)?;
         if let Err(e) = appearance::apply(paths, &env.manifest.appearance) {

@@ -18,7 +18,8 @@ version = ["umbriel", "--version"]
 
 [session]
 display = "wayland"
-command = ["start-umbriel"]
+command = ["umbriel"]   # start-umbriel leaves out arguments where systemd runs
+startup = ["-s", "{command}"]
 desktop-name = "Umbriel"
 
 [[config]]
@@ -26,6 +27,9 @@ file = "{config}/umbriel/config.toml"
 language = "toml"
 autostart = ["autostart"]
 include = 'files = ["{path}"]'
+
+[direct]
+arguments = ["-c", "{config-file}"]
 
 [commands]
 check = ["umbriel", "config", "validate", "-c", "{config-file}"]

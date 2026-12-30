@@ -13,10 +13,7 @@ use std::{
 };
 
 use crate::{
-    activation,
-    adapter::Display,
-    check,
-    session::compositor,
+    activation, session,
     store::{Doing, Env, Error, Paths, Result, exists},
 };
 
@@ -60,11 +57,7 @@ fn entry(env: Option<&Env>, donburi: &Path) -> Result<Entry> {
             "wayland-sessions",
         ),
         Some(env) => {
-            let adapters = check::adapters(&env.dir.join("package"));
-            let x11 = compositor(&adapters, &env.manifest.environment.compositor)?
-                .session
-                .as_ref()
-                .is_some_and(|s| s.display == Display::X11);
+            let x11 = session::needs_x(env)?;
             let p = &env.manifest.package;
             // Names come from other people's packages: keep each to one line.
             let line = |s: &str| s.replace(char::is_control, " ").replace('\\', "\\\\");

@@ -283,6 +283,7 @@ impl<Message> Program<Message> for Sketch<'_> {
         let bar = match plan.shell.as_str() {
             "waybar" => plan.bar.as_str(),
             starter::NONE => "",
+            "polybar" => "top",
             _ => "floating",
         };
         let away = (f32::from(plan.gaps).max(8.0)) * u;
@@ -365,23 +366,40 @@ impl<Message> Program<Message> for Sketch<'_> {
         }
 
         // Two windows, the first one in use. The second leaves room for the wallpaper.
+        let free = plan.compositor == "labwc";
         let (x, y) = (left + gap, top + gap);
         let w = (width - left - 3.0 * gap) / 2.0;
         let h = bottom - top - 2.0 * gap;
-        for (n, (x, edge)) in [(x, accent), (x + w + gap, raised)].into_iter().enumerate() {
-            let (y, h) = if n == 0 {
-                (y, h)
-            } else {
-                (y + h * 0.56, h * 0.44)
-            };
+        let mut windows = [
+            (x, y, w, h, accent),
+            (x + w + gap, y + h * 0.56, w, h * 0.44, raised),
+        ];
+        // Not in tiles, but wherever they were put, with a title.
+        let title = if free { 30.0 * u } else { 0.0 };
+        if free {
+            windows = [
+                (width * 0.44, y + h * 0.42, w * 0.96, h * 0.5, raised),
+                (width * 0.08, y + h * 0.1, w * 1.1, h * 0.66, accent),
+            ];
+        }
+        for (x, y, w, h, edge) in windows {
             block(&mut frame, x, y, w, h, round, edge);
             let inner = (round - line).max(0.0);
             let (w, h) = (w - 2.0 * line, h - 2.0 * line);
             block(&mut frame, x + line, y + line, w, h, inner, ground);
+            if free {
+                let (y, long) = (y + 15.0 * u, 120.0 * u);
+                let middle = x + (w - long) / 2.0;
+                block(&mut frame, middle, y, long, 6.0 * u, 3.0 * u, dim);
+                for n in 0..3 {
+                    let x = x + w - (18.0 + 22.0 * n as f32) * u;
+                    block(&mut frame, x, y - 2.0 * u, 9.0 * u, 9.0 * u, 2.0 * u, text);
+                }
+            }
             let each = set.terminal[1..7].iter().map(|c| get(c));
             for (n, colour) in [accent, text, text].into_iter().chain(each).enumerate() {
                 let share = [0.3, 0.62, 0.46, 0.2, 0.34, 0.27, 0.4, 0.22, 0.3][n];
-                let down = y + (24.0 + 26.0 * n as f32) * u;
+                let down = y + title + (24.0 + 26.0 * n as f32) * u;
                 if down + 20.0 * u < y + h {
                     block(
                         &mut frame,

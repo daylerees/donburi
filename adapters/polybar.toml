@@ -24,7 +24,7 @@ language = "ini"
 include = "include-file = {path}"
 
 [direct]
-arguments = ["--config", "{config-file}"]
+arguments = ["--config={config-file}"]
 
 [commands]
 start = ["polybar", "--reload"]

@@ -1,0 +1,26 @@
+# Every key: https://github.com/JakeStanger/ironbar/tree/master/docs
+position = "top"
+height = 38
+
+[margin]
+top = <<margin>>
+left = <<margin>>
+right = <<margin>>
+
+[[start]]
+type = "workspaces"
+
+[[center]]
+type = "clock"
+format = "%a %d %b  %H:%M"
+
+[[end]]
+type = "volume"
+format = "vol {percentage}%"
+
+[[end]]
+type = "battery"
+show_if = "ls /sys/class/power_supply | grep -q ^BAT"
+
+[[end]]
+type = "tray"

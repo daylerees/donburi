@@ -56,6 +56,9 @@ value) and `{binary}` (the first of `detect.binaries` that is installed).
 - **`display`** ([Display](#display), required): Display system.
 - **`command`** (list of string, required): Command a login screen would run.
 - **`command-without-systemd`** (list of string, optional): Command to use where systemd is not running, if `command` needs it.
+- **`startup`** (list of string, optional): Arguments that make it run a command once it has started, with `{command}` where the
+  command goes, for example `["-s", "{command}"]`. This is how components start. Leave it out
+  if there is no such option, and give the config a `wrapper` instead.
 - **`desktop-name`** (string, required): Value for `XDG_CURRENT_DESKTOP`.
 
 ## Config
@@ -75,7 +78,7 @@ value) and `{binary}` (the first of `detect.binaries` that is installed).
 - **`wrapper`** (string, optional): Compositors only: contents of a small config that includes the package's config, then runs
   a command once at startup. `{path}` is the package's config and `{command}` the command.
   Donburi writes it beside the config and starts the compositor with it, which is how
-  components start. A Donburi session is not possible without it.
+  components start. A Donburi session needs either this or `session.startup`.
 
 ## Direct
 

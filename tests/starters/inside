@@ -18,6 +18,9 @@ says() { "$@" >/tmp/check 2>&1 || { no "$*"; cat /tmp/check; }; }
 case $wm in
     niri) says niri validate --config "$live/niri/config.kdl" ;;
     sway) WLR_BACKENDS=headless says sway --validate --config "$live/sway/config" ;;
+    umbriel) says umbriel config validate -c "$live/umbriel/config.toml" ;;
+    mango) says mango -c "$live/mango/config.conf" -p ;;
+    i3) says i3 -C -c "$live/i3/config" ;;
     hyprland) says Hyprland --verify-config --config "$live/hypr/hyprland.lua" ;;
 esac
 [ -e "$live/fuzzel" ] && says fuzzel --check-config --config "$live/fuzzel/fuzzel.ini"
@@ -36,14 +39,21 @@ if [ "$wm" = hyprland ]; then # see tests/sessions/inside
     outer=$inner
 fi
 printf '#!/bin/sh\n[ "$1" = --session ] && shift\nexec /usr/bin/niri "$@"\n' >~/bin/niri; chmod +x ~/bin/niri
-WAYLAND_DISPLAY=$outer donburi session "t/rice-$n" >/tmp/session.log 2>&1 & session=$!
-for _ in $(seq 100); do [ -e ~/.local/state/donburi/logs/swaybg.log ] && break; sleep 0.1; done
+if [ "$wm" = i3 ]; then # Donburi starts the X server itself, with startx. Here it is one without a screen.
+    printf '#!/bin/sh\nexec xinit "$@" -- /usr/bin/Xvfb :7 -screen 0 1600x900x24 -nolisten tcp\n' >~/bin/startx; chmod +x ~/bin/startx
+    painter=picom; picture() { env $in maim "$1"; }
+    donburi session "t/rice-$n" >/tmp/session.log 2>&1 & session=$!
+else
+    painter=swaybg; picture() { env $in grim "$1"; }
+    WAYLAND_DISPLAY=$outer donburi session "t/rice-$n" >/tmp/session.log 2>&1 & session=$!
+fi
+for _ in $(seq 100); do [ -e ~/.local/state/donburi/logs/$painter.log ] && break; sleep 0.1; done
 sleep 2.5
 # The programs are opened as a key would do it, with what the session gave its programs.
-in=$(tr '\0' '\n' </proc/"$(pgrep -n -x swaybg)"/environ | grep -E '^(WAYLAND_DISPLAY|SWAYSOCK|NIRI_SOCKET|HYPRLAND_INSTANCE_SIGNATURE|KITTY_CONFIG_DIRECTORY|NOCTALIA_[A-Z_]*|XDG_CURRENT_DESKTOP)=')
+in=$(tr '\0' '\n' </proc/"$(pgrep -n -x $painter)"/environ | grep -E '^(WAYLAND_DISPLAY|DISPLAY|UMBRIEL_SOCKET|MANGO_[A-Z_]*|LABWC_PID|I3SOCK|SWAYSOCK|NIRI_SOCKET|HYPRLAND_INSTANCE_SIGNATURE|KITTY_CONFIG_DIRECTORY|NOCTALIA_[A-Z_]*|XDG_CURRENT_DESKTOP)=')
 [ -n "$in" ] || no "no session"
 open() { env $in "$@" >"/tmp/open-$1.log" 2>&1 & }
-shot() { env $in grim "/pictures/$n-$1.png" || no "picture"; }
+shot() { picture "/pictures/$n-$1.png" || no "picture"; }
 open "$terminal"; sleep 1.5; open "$terminal"; sleep 1.5
 [ "$notifications" = none ] || env $in notify-send "Fresh rice" "Notifications look like this" || no notify-send
 sleep 1; shot desk
@@ -54,11 +64,11 @@ case $shell-$launcher in
     *) open fuzzel ;;
 esac
 sleep 1.5; shot launcher
-want="swaybg $terminal"
+want="$painter $terminal"
 [ "$shell" = none ] || want="$want ${shell/quickshell/qs}"
 [ "$shell" = noctalia ] || [ "$notifications" = none ] || want="$want $notifications"
 [ "$shell" = noctalia ] || want="$want $launcher"
 for p in $want; do pgrep "^\.?$p" >/dev/null || pgrep -f "(^|/)$p( |$)" >/dev/null || no "$p is not running"; done
-grep -HniE "error|warn|unknown|invalid|deprecated|failed|critical" ~/.local/state/donburi/logs/*.log /tmp/open-*.log | sed 's/^/log: /' | cut -c1-260 | sort -u | head -40
+grep -HniE "error|warn|unknown|invalid|deprecated|failed|critical" ~/.local/state/donburi/logs/*.log /tmp/open-*.log /tmp/session.log | sed 's/^/log: /' | cut -c1-260 | sort -u | head -40
 [ $bad = 0 ] && echo "ok $n: $wm $shell $launcher $notifications $terminal"
 kill -TERM "$session"; wait "$session" 2>/dev/null

@@ -2,6 +2,7 @@
 # Makes new rices with `donburi new`, asks each program to check its config, and runs them as real
 # sessions on a virtual screen with the terminal, launcher and a notification open.
 # Usage: tests/starters/run [folder for pictures]   Needs Docker and a GPU render node.
+# ONLY=mango runs just the lines below that have that in them.
 set -eu
 cd "$(dirname "$0")/../.."
 cargo build -q
@@ -12,7 +13,7 @@ pictures=${1:-$out/pictures}
 mkdir -p "$pictures"; chmod 777 "$pictures"
 pictures=$(cd "$pictures" && pwd)
 # Every choice at least once, and every shell with every window manager.
-cat >"$out/all" <<'L'
+grep -E "${ONLY:-.}" >"$out/all" <<'L'
 niri waybar floating fuzzel mako kitty nori hills jetbrains-mono 12
 sway waybar bottom rofi dunst foot matcha rings inter 0
 hyprland waybar islands wofi swaync alacritty sakura hills inter 16
@@ -26,6 +27,21 @@ niri noctalia top fuzzel mako foot catppuccin-mocha hills inter 12
 sway noctalia top fuzzel mako alacritty catppuccin-latte rings inter 12
 hyprland noctalia top fuzzel mako kitty nori hills inter 12
 sway none top fuzzel none foot nord plain jetbrains-mono 0
+umbriel waybar floating fuzzel mako kitty ume hills inter 12
+umbriel noctalia top fuzzel mako ghostty rose-pine rings inter 14
+umbriel quickshell top rofi dunst alacritty matcha hills jetbrains-mono 6
+mango waybar islands rofi dunst foot yuzu rings inter 10
+mango quickshell top wofi swaync kitty nord hills jetbrains-mono 8
+mango noctalia top fuzzel mako alacritty nori hills inter 12
+labwc waybar bottom wofi swaync alacritty sakura hills inter 10
+labwc quickshell top fuzzel mako foot tokyo-night rings jetbrains-mono 0
+labwc noctalia top fuzzel mako kitty catppuccin-latte hills inter 12
+niri ironbar top fuzzel mako kitty gruvbox hills inter 12
+hyprland ironbar top wofi dunst foot nori rings jetbrains-mono 8
+sway ironbar top rofi swaync alacritty matcha hills inter 0
+i3 polybar top rofi dunst kitty nori hills inter 12
+i3 polybar top rofi dunst alacritty sakura plain jetbrains-mono 0
+i3 none top rofi none ghostty nord rings inter 8
 L
 n=0
 while read -r line; do
