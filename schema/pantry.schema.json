@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Entry",
+  "description": "`rices/<author>/<package>.toml` in a pantry: where one rice is.\n\nIts name, summary, licence and pictures are read from its own `donburi.toml`.",
+  "type": "object",
+  "properties": {
+    "repository": {
+      "description": "Public address of the git repository, starting with `https://`. On GitHub, GitLab,\nCodeberg and SourceHut its owner must be the `author` of the rice.",
+      "type": "string"
+    },
+    "commit": {
+      "description": "The exact commit to use, as a full hash. People get this one, and nothing newer, until\nthe entry changes.",
+      "type": "string"
+    },
+    "folder": {
+      "description": "Folder that holds `donburi.toml`, if it is not at the top of the repository.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "repository",
+    "commit"
+  ]
+}

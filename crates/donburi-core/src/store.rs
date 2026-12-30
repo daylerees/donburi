@@ -298,6 +298,9 @@ pub(crate) const ORIGIN: &str = "origin.toml";
 #[serde(deny_unknown_fields)]
 pub(crate) struct Origin {
     pub from: String,
+    /// The exact commit, if it came from a pantry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
 }
 
 /// One link Donburi makes: `target` in the home folder leads to `source` in its store.
@@ -316,6 +319,8 @@ pub struct Env {
     pub settings: Settings,
     /// Where it was imported from, if Donburi knows.
     pub origin: Option<String>,
+    /// The exact commit, if it came from a pantry.
+    pub commit: Option<String>,
 }
 
 impl Env {
@@ -449,10 +454,12 @@ impl Store {
                 dir.display()
             ))
         })?;
+        let origin = read_toml::<Origin>(&dir.join(ORIGIN))?;
         Ok(Env {
             manifest,
             settings: read_toml(&dir.join("settings.toml"))?.unwrap_or_default(),
-            origin: read_toml::<Origin>(&dir.join(ORIGIN))?.map(|o| o.from),
+            commit: origin.as_ref().and_then(|o| o.commit.clone()),
+            origin: origin.map(|o| o.from),
             dir: dir.to_owned(),
         })
     }

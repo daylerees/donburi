@@ -299,6 +299,11 @@ fn generated_docs_are_current() {
             "schema/adapter.schema.json",
             docs::to_json(&docs::adapter_schema()),
         ),
+        ("docs/reference/pantry.md", docs::pantry_reference()),
+        (
+            "schema/pantry.schema.json",
+            docs::to_json(&docs::entry_schema()),
+        ),
     ] {
         let file = root().join(path);
         if std::env::var_os("UPDATE_DOCS").is_some() {

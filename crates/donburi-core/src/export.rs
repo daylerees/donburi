@@ -14,9 +14,10 @@ use toml_edit::{DocumentMut, Item, value};
 use crate::{
     archive,
     check::{self, Severity},
+    git,
     manifest::FileMap,
     privacy::{self, Identity, Search},
-    store::{Doing, Env, Error, Result, Store, Temp, gather},
+    store::{Doing, Env, Error, Result, Store, Temp, exists, gather},
 };
 
 /// A package ready to look over.
@@ -172,6 +173,56 @@ impl Draft {
     /// Writes the `.rice` file.
     pub fn write(&self, to: &Path) -> Result<()> {
         archive::pack(self.folder.path(), to)
+    }
+
+    /// Writes the package as a folder, for a git repository. A folder that holds an older version
+    /// of the package is changed only if git has everything in it. Never removes a file: returns
+    /// those that are there and not in the package.
+    pub fn write_folder(&self, to: &Path) -> Result<Vec<String>> {
+        let empty = !exists(to)
+            || fs::read_dir(to)
+                .doing("read", to)?
+                .flatten()
+                .all(|e| e.file_name() == ".git");
+        if !empty {
+            let id = |dir: &Path| check::check(dir, false).manifest.map(|m| m.package.id);
+            if id(to).is_none_or(|old| Some(old) != id(self.folder())) {
+                return Err(Error::new(format!(
+                    "{} has other files in it. Give a new folder",
+                    to.display()
+                )));
+            }
+            let changes = git::line(
+                git::git(to).args(["status", "--porcelain", "--ignored", "--", "."]),
+                "ask git about this folder",
+            )?;
+            if !changes.is_empty() {
+                return Err(Error::new(format!(
+                    "{} has files that are not committed, and they could be lost:\n{changes}",
+                    to.display()
+                )));
+            }
+        }
+        let mut new = BTreeSet::new();
+        for file in archive::files(self.folder())? {
+            let (from, to) = (self.folder().join(&file), to.join(&file));
+            if let Some(parent) = to.parent() {
+                fs::create_dir_all(parent).doing("create", parent)?;
+            }
+            remove(&to)?;
+            if from.is_symlink() {
+                let link = fs::read_link(&from).doing("read", &from)?;
+                std::os::unix::fs::symlink(link, &to).doing("create", &to)?;
+            } else {
+                fs::copy(&from, &to).doing("write", &to)?;
+            }
+            new.insert(file);
+        }
+        Ok(archive::files(to)?
+            .into_iter()
+            .filter(|f| !new.contains(f) && !f.starts_with(".git"))
+            .map(|f| f.display().to_string())
+            .collect())
     }
 }
 

@@ -2,6 +2,7 @@ use std::{
     io::{IsTerminal, Write},
     path::PathBuf,
     process::ExitCode,
+    time::Duration,
 };
 
 use clap::{Parser, Subcommand, ValueEnum};
@@ -12,10 +13,12 @@ use donburi_core::{
     details::{self, Details},
     docs,
     export::{self, Draft},
-    manifest::Manifest,
-    packages, photo,
+    manifest::{ColorScheme, Manifest},
+    packages,
+    pantry::{self, News, Query},
+    photo,
     privacy::Identity,
-    session,
+    session, shelve,
     source::{self, Review},
     store::{Env, Error, Paths, Store},
     switch::{self, Change, Desktop, Switcher},
@@ -23,8 +26,6 @@ use donburi_core::{
 };
 
 /// Switch, build and share complete Linux desktop environments.
-///
-/// This early version links config files. It does not install, start or stop programs yet.
 #[derive(Parser)]
 #[command(version)]
 struct Cli {
@@ -38,9 +39,27 @@ enum Command {
     List,
     /// Show what is in use, and any problems
     Status,
-    /// Import a package or someone's dotfiles: a folder, a .rice file or a git address
+    /// Find rices in the pantry
+    Search {
+        /// Words from the name, summary, tags or programs. Leave them out to see everything
+        words: Vec<String>,
+        /// Only for this compositor, such as `niri`
+        #[arg(long)]
+        compositor: Option<String>,
+        /// Only light or dark ones
+        #[arg(long, value_enum)]
+        scheme: Option<Scheme>,
+        /// Only those with this tag
+        #[arg(long)]
+        tag: Option<String>,
+        /// Look for new ones first, even if that was done lately
+        #[arg(long)]
+        refresh: bool,
+    },
+    /// Import a rice from the pantry, a package or someone's dotfiles
     Import {
-        /// Such as `forest.rice` or `https://example.com/them/dotfiles#branch`
+        /// Such as `sam/quiet-forest`, `forest.rice`, a folder, or
+        /// `https://example.com/them/dotfiles#branch`
         from: String,
         #[command(flatten)]
         guess: Guess,
@@ -62,6 +81,9 @@ enum Command {
         /// File to write. Named after the package if left out
         #[arg(short, long)]
         output: Option<PathBuf>,
+        /// Write a folder for a git repository instead of a .rice file
+        #[arg(long, conflicts_with = "output")]
+        folder: Option<PathBuf>,
         /// Do not ask before writing
         #[arg(long)]
         yes: bool,
@@ -71,6 +93,23 @@ enum Command {
         /// Make the components you turned on or off the package's defaults
         #[arg(long)]
         keep_choices: bool,
+    },
+    /// Get an entry for the pantry ready, for a package in a public git repository. Sends nothing
+    Publish {
+        /// Folder holding donburi.toml, in your copy of the repository
+        #[arg(default_value = ".")]
+        dir: PathBuf,
+        /// Go ahead even though something looks private
+        #[arg(long)]
+        allow_private: bool,
+        /// Accept a repository on this computer, for trying it out
+        #[arg(long, hide = true)]
+        local: bool,
+    },
+    /// Choose which pantries to look in, or look after one
+    Pantry {
+        #[command(subcommand)]
+        command: PantryCommand,
     },
     /// Show which programs an environment needs, and how to install them here
     Packages { name: String },
@@ -113,7 +152,9 @@ enum Command {
     },
     /// Get a newer version of an environment, and keep your own changes to it
     Update {
-        name: String,
+        /// Leave it out to see which ones have a newer version in the pantry
+        #[arg(required_if_eq("undo", "true"))]
+        name: Option<String>,
         /// Where the new version is, if not where the environment came from
         #[arg(long)]
         from: Option<String>,
@@ -236,6 +277,60 @@ struct Guess {
     compositor: Option<String>,
 }
 
+#[derive(Subcommand)]
+enum PantryCommand {
+    /// List the pantries that Donburi looks in
+    List,
+    /// Look in another pantry too
+    Add {
+        /// Short name for it
+        name: String,
+        /// Its git address, or a folder
+        address: String,
+    },
+    /// Stop looking in a pantry. Environments from it stay
+    Remove { name: String },
+    /// Get the newest list from every pantry
+    Refresh,
+    /// For those who look after a pantry: check the entries, and describe what changed
+    Check {
+        /// Folder with the pantry
+        #[arg(default_value = ".")]
+        dir: PathBuf,
+        /// Describe every rice that is new or changed after this commit
+        #[arg(long)]
+        since: Option<String>,
+        /// The GitHub account that offers the change
+        #[arg(long)]
+        by: Option<String>,
+        /// Accept repositories on this computer
+        #[arg(long)]
+        local: bool,
+    },
+    /// For those who look after a pantry: make the list that Donburi reads
+    Build {
+        /// Folder with the pantry
+        dir: PathBuf,
+        /// Folder to make. Its contents go on the `published` branch
+        out: PathBuf,
+        /// What was made last time, to do only what has changed
+        #[arg(long)]
+        previous: Option<PathBuf>,
+        /// Look at every rice again, to notice those that are gone
+        #[arg(long)]
+        all: bool,
+        /// Accept repositories on this computer
+        #[arg(long)]
+        local: bool,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Scheme {
+    Dark,
+    Light,
+}
+
 #[derive(Clone, Copy, ValueEnum)]
 enum Page {
     /// Guide, both references and the adapter list
@@ -246,13 +341,19 @@ enum Page {
     Manifest,
     /// Every key in an adapter file
     Adapter,
+    /// Every key in the files of a pantry
+    Pantry,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
 enum Format {
     Manifest,
     Adapter,
+    Pantry,
 }
+
+/// Lists younger than this are not fetched again without being asked.
+const FRESH: Duration = Duration::from_secs(6 * 60 * 60);
 
 fn main() -> ExitCode {
     let output = match Cli::parse().command {
@@ -273,6 +374,7 @@ fn main() -> ExitCode {
             Page::Guide => docs::GUIDE.to_owned(),
             Page::Manifest => docs::manifest_reference(),
             Page::Adapter => docs::adapter_reference(),
+            Page::Pantry => docs::pantry_reference(),
             Page::All => format!(
                 "{}\n{}\n{}\n# Known programs\n\n{}",
                 docs::GUIDE,
@@ -284,6 +386,7 @@ fn main() -> ExitCode {
         Command::Schema { format } => docs::to_json(&match format {
             Format::Manifest => docs::manifest_schema(),
             Format::Adapter => docs::adapter_schema(),
+            Format::Pantry => docs::entry_schema(),
         }),
         Command::Adapters { id: None } => adapter_list(),
         Command::Adapters { id: Some(id) } => match adapter::built_in_source(&id) {
@@ -292,6 +395,27 @@ fn main() -> ExitCode {
                 eprintln!(
                     "error: there is no adapter called `{id}`. Run `donburi adapters` to list them"
                 );
+                return ExitCode::FAILURE;
+            }
+        },
+        Command::Pantry {
+            command:
+                PantryCommand::Check {
+                    dir,
+                    since,
+                    by,
+                    local,
+                },
+        } => match shelve::check(&dir, since.as_deref(), by.as_deref(), local) {
+            Ok(offer) => {
+                print!("{}", plain(&offer.report));
+                if !offer.passes {
+                    return ExitCode::FAILURE;
+                }
+                String::new()
+            }
+            Err(e) => {
+                eprintln!("error: {}", plain(&e.to_string()));
                 return ExitCode::FAILURE;
             }
         },
@@ -327,6 +451,8 @@ fn manage(command: Command) -> Result<String, Error> {
             if envs.is_empty() {
                 return Ok("No environments yet. Add one with `donburi import <folder>`\n".into());
             }
+            // What was fetched before is enough here, and damage to it must not hide the list.
+            let news = pantry::news(&paths, &envs).unwrap_or_default();
             envs.iter()
                 .map(|e| {
                     let mark = if current == Desktop::Environment(e.id().into()) {
@@ -335,7 +461,11 @@ fn manage(command: Command) -> Result<String, Error> {
                         " "
                     };
                     let p = &e.manifest.package;
-                    format!("{mark} {} {}  {}\n", p.id, p.version, p.summary)
+                    let new = news
+                        .get(&p.id)
+                        .map(|n| format!("    {}\n", n.sentence()))
+                        .unwrap_or_default();
+                    format!("{mark} {} {}  {}\n{new}", p.id, p.version, p.summary)
                 })
                 .collect()
         }
@@ -378,6 +508,85 @@ fn manage(command: Command) -> Result<String, Error> {
                 env.id()
             )
         }
+        Command::Search {
+            words,
+            compositor,
+            scheme,
+            tag,
+            refresh,
+        } => {
+            if pantry::pantries(&paths)?.is_empty() {
+                return Err(Error::new(NO_PANTRY));
+            }
+            for problem in pantry::refresh(&paths, if refresh { Duration::ZERO } else { FRESH })? {
+                eprintln!("{}", plain(&problem));
+            }
+            let query = Query {
+                words: words.join(" "),
+                compositor,
+                scheme: scheme.map(|s| match s {
+                    Scheme::Dark => ColorScheme::Dark,
+                    Scheme::Light => ColorScheme::Light,
+                }),
+                tag,
+            };
+            let all = pantry::all(&paths)?;
+            let mine: Vec<_> = store.list()?.iter().map(|e| e.id().to_owned()).collect();
+            let found = query.pick(&all);
+            if found.is_empty() {
+                return Ok("Nothing matches\n".into());
+            }
+            let several = pantry::pantries(&paths)?.len() > 1;
+            found
+                .iter()
+                .map(|f| {
+                    let r = &f.rice;
+                    let mut facts = vec![r.compositor.clone(), r.license.clone()];
+                    if mine.contains(&r.id) {
+                        facts.push("you have it".into());
+                    }
+                    if r.unavailable {
+                        facts.push("cannot be reached now".into());
+                    }
+                    let id = if several { f.address() } else { r.id.clone() };
+                    let facts = facts.join(", ");
+                    format!(
+                        "{id} {}  ({facts})\n    {}: {}\n",
+                        r.version, r.name, r.summary
+                    )
+                })
+                .collect()
+        }
+        Command::Pantry { command } => look_after(&paths, command)?,
+        Command::Publish {
+            dir,
+            allow_private,
+            local,
+        } => {
+            let ready = shelve::ready(&paths, &dir, Identity::current(), local)?;
+            let findings: Vec<_> = ready.findings.iter().map(ToString::to_string).collect();
+            if !findings.is_empty() {
+                print!(
+                    "{}",
+                    plain(&list("Looks private, and is public now", &findings))
+                );
+                if !allow_private {
+                    return Err(Error::new(
+                        "change these first, or add --allow-private if they are fine to share. What was pushed stays in the repository's history",
+                    ));
+                }
+            }
+            let to = pantry::pantries(&paths)?;
+            let to: Vec<_> = to.iter().map(|p| p.address.clone()).collect();
+            format!(
+                "{0} is ready. Nothing was sent.\n{1}\nPut this in {2}:\n\n{3}\nThen open a pull request for it. Do the same with each new version, after pushing it.\n{4}",
+                ready.id,
+                list("Not text, so look at these yourself", &ready.unread),
+                ready.file,
+                ready.text,
+                list("The pantry is at", &to),
+            )
+        }
         Command::Create { name, compositor } => {
             let id = if name.contains('/') {
                 name
@@ -404,6 +613,7 @@ fn manage(command: Command) -> Result<String, Error> {
         Command::Export {
             name,
             output,
+            folder,
             yes,
             allow_private,
             keep_choices,
@@ -421,6 +631,20 @@ fn manage(command: Command) -> Result<String, Error> {
                     "nothing was written, because of what looks private above. Change it in {}, or add --allow-private if it is fine to share",
                     env.dir.join("live").display()
                 )));
+            }
+            if let Some(folder) = folder {
+                if !yes {
+                    confirm("Write it? Once it is public, anyone can read all of this.")?;
+                }
+                let extra = draft.write_folder(&folder)?;
+                return Ok(format!(
+                    "Wrote {0}\n{1}When it is committed and pushed: donburi publish {0}\n",
+                    folder.display(),
+                    list(
+                        "Not from the environment, so remove these if they are old",
+                        &extra
+                    )
+                ));
             }
             let package = &env.manifest.package;
             let output = output.unwrap_or_else(|| {
@@ -524,8 +748,31 @@ fn manage(command: Command) -> Result<String, Error> {
         },
         Command::Enable { component, env } => set_enabled(&paths, &store, &component, env, true)?,
         Command::Disable { component, env } => set_enabled(&paths, &store, &component, env, false)?,
+        Command::Update { name: None, .. } => {
+            let envs = store.list()?;
+            for problem in pantry::refresh(&paths, Duration::ZERO)? {
+                eprintln!("{}", plain(&problem));
+            }
+            let news = pantry::news(&paths, &envs)?;
+            let lines: Vec<_> = news
+                .iter()
+                .map(|(id, n)| format!("{id}: {}", n.sentence()))
+                .collect();
+            if lines.is_empty() {
+                "Nothing is newer. This only looks at environments that came from a pantry\n".into()
+            } else if news.values().any(|n| matches!(n, News::Newer(_))) {
+                format!(
+                    "{}To get one: donburi update <name>\n",
+                    list("News", &lines)
+                )
+            } else {
+                list("News", &lines)
+            }
+        }
         Command::Update {
-            name, undo: true, ..
+            name: Some(name),
+            undo: true,
+            ..
         } => {
             let env = update::undo(&store, &store.find(&name)?)?;
             format!(
@@ -534,7 +781,7 @@ fn manage(command: Command) -> Result<String, Error> {
             )
         }
         Command::Update {
-            name,
+            name: Some(name),
             from,
             take,
             yes,
@@ -686,6 +933,64 @@ fn manage(command: Command) -> Result<String, Error> {
         | Command::Adapters { .. } => {
             unreachable!("handled by main")
         }
+    })
+}
+
+const NO_PANTRY: &str =
+    "there is no pantry to look in yet. Add one with `donburi pantry add <name> <address>`";
+
+fn look_after(paths: &Paths, command: PantryCommand) -> Result<String, Error> {
+    let count = |p: &pantry::Pantry| -> Result<usize, Error> {
+        Ok(p.catalog(paths)?.map_or(0, |c| c.rices.len()))
+    };
+    Ok(match command {
+        PantryCommand::List => {
+            let all = pantry::pantries(paths)?;
+            if all.is_empty() {
+                return Err(Error::new(NO_PANTRY));
+            }
+            let mut out = String::new();
+            for p in &all {
+                out += &format!("{}  {} rices  {}\n", p.name, count(p)?, p.address);
+            }
+            out
+        }
+        PantryCommand::Add { name, address } => {
+            let new = pantry::add(paths, &name, &address)?;
+            format!("Added {}, with {} rices\n", new.name, count(&new)?)
+        }
+        PantryCommand::Remove { name } => {
+            pantry::remove(paths, &name)?;
+            format!("Donburi no longer looks in {name}\n")
+        }
+        PantryCommand::Refresh => {
+            let problems = pantry::refresh(paths, Duration::ZERO)?;
+            if !problems.is_empty() {
+                return Err(Error::new(problems.join("\n")));
+            }
+            "Every pantry is up to date\n".into()
+        }
+        PantryCommand::Build {
+            dir,
+            out,
+            previous,
+            all,
+            local,
+        } => {
+            let options = shelve::Options {
+                previous,
+                all,
+                local,
+            };
+            let built = shelve::build(&dir, &out, &options)?;
+            format!(
+                "Made {} with {} rices\n{}",
+                out.display(),
+                built.rices,
+                list("Need a look", &built.trouble)
+            )
+        }
+        PantryCommand::Check { .. } => unreachable!("handled by main"),
     })
 }
 

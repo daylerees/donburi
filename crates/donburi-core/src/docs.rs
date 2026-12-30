@@ -5,7 +5,11 @@ use std::fmt::Write;
 use schemars::{Schema, schema_for};
 use serde_json::{Map, Value};
 
-use crate::{adapter::Adapter, manifest::Manifest};
+use crate::{
+    adapter::Adapter,
+    manifest::Manifest,
+    pantry::{Entry, Removal},
+};
 
 /// How to build a package, for people and language models.
 pub const GUIDE: &str = include_str!("../../../docs/AUTHORING.md");
@@ -28,6 +32,23 @@ pub fn manifest_reference() -> String {
 /// Reference page for adapter files.
 pub fn adapter_reference() -> String {
     reference("Adapter reference", &adapter_schema())
+}
+
+/// JSON Schema for the entries of a pantry.
+pub fn entry_schema() -> Schema {
+    schema_for!(Entry)
+}
+
+/// Reference page for the files in a pantry.
+pub fn pantry_reference() -> String {
+    let removal = reference("Removals", &schema_for!(Removal));
+    let removal = removal.split_once("\n\n<!--").map_or("", |(_, rest)| {
+        rest.split_once("-->\n\n").map_or("", |(_, text)| text)
+    });
+    format!(
+        "{}\n## Removals\n\n{removal}",
+        reference("Pantry reference", &entry_schema())
+    )
 }
 
 /// A schema as formatted JSON.

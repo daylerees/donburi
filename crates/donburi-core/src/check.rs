@@ -365,7 +365,7 @@ pub fn check_adapter(a: &Adapter) -> Vec<String> {
     out
 }
 
-fn is_slug(s: &str) -> bool {
+pub(crate) fn is_slug(s: &str) -> bool {
     !s.is_empty()
         && s.split('-').all(|w| {
             !w.is_empty()
@@ -374,13 +374,15 @@ fn is_slug(s: &str) -> bool {
         })
 }
 
+/// Whether this is `author/package`.
+pub(crate) fn is_id(s: &str) -> bool {
+    s.split_once('/')
+        .is_some_and(|(author, package)| is_slug(author) && is_slug(package))
+}
+
 fn identity(m: &Manifest, dir: &Path, publish: bool, r: &mut Report) {
     let p = &m.package;
-    if !p
-        .id
-        .split_once('/')
-        .is_some_and(|(a, n)| is_slug(a) && is_slug(n))
-    {
+    if !is_id(&p.id) {
         r.error("package.id", format!("`{}` must look like `author/package`, in lowercase letters, digits and single hyphens", p.id));
     }
     if semver::Version::parse(&p.version).is_err() {
@@ -390,11 +392,9 @@ fn identity(m: &Manifest, dir: &Path, publish: bool, r: &mut Report) {
         );
     }
     if let Some(based) = &p.based_on {
-        let ok = based.split_once('@').is_some_and(|(id, v)| {
-            id.split_once('/')
-                .is_some_and(|(a, n)| is_slug(a) && is_slug(n))
-                && semver::Version::parse(v).is_ok()
-        });
+        let ok = based
+            .split_once('@')
+            .is_some_and(|(id, v)| is_id(id) && semver::Version::parse(v).is_ok());
         if !ok {
             r.error(
                 "package.based-on",
@@ -589,7 +589,7 @@ fn target(path: &str) -> Result<&str, &'static str> {
 }
 
 /// Checks that a path names something in the package, and that no link leads outside it.
-fn inside(dir: &Path, path: &str) -> Result<PathBuf, String> {
+pub(crate) fn inside(dir: &Path, path: &str) -> Result<PathBuf, String> {
     let relative = Path::new(path);
     if path.is_empty() || !relative.components().all(|p| matches!(p, Part::Normal(_))) {
         return Err(

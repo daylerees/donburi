@@ -2,16 +2,17 @@
 
 use std::{
     fs,
-    path::{Path, PathBuf},
-    process::{Command, Stdio},
+    path::{Component, Path, PathBuf},
 };
 
 use crate::{
-    archive, check,
+    adapter, archive, check,
     common::Start,
     convert::{self, Options},
+    git,
     manifest::Manifest,
-    store::{Doing, Env, Error, ORIGIN, Origin, Paths, Result, Store, Temp, write_toml},
+    pantry,
+    store::{Env, Error, ORIGIN, Origin, Paths, Result, Store, Temp, write_toml},
 };
 
 /// A package that has been fetched and is ready to look over. Nothing in it has been run.
@@ -19,7 +20,9 @@ pub struct Package {
     pub dir: PathBuf,
     /// Where it came from, for updates. Without any password that was in the address.
     pub from: String,
-    /// Things to know about a package that was worked out from plain dotfiles.
+    /// The exact commit, if it came from a pantry.
+    pub commit: Option<String>,
+    /// Things to know, such as what was guessed about plain dotfiles.
     pub notes: Vec<String>,
     _temps: Vec<Temp>,
 }
@@ -27,7 +30,7 @@ pub struct Package {
 const SCHEMES: [&str; 4] = ["https://", "ssh://", "git://", "file://"];
 
 /// Whether this is a git address, not a path.
-fn is_git(from: &str) -> bool {
+pub(crate) fn is_git(from: &str) -> bool {
     let short = |s: &str| {
         // git@host:owner/repo
         s.split_once(':').is_some_and(|(host, _)| {
@@ -43,6 +46,7 @@ impl Package {
         let env = store.import(&self.dir)?;
         let origin = Origin {
             from: self.from.clone(),
+            commit: self.commit.clone(),
         };
         write_toml(&env.dir.join(ORIGIN), &origin)?;
         store.load(env.id())
@@ -66,8 +70,35 @@ fn origin(from: &str) -> String {
     from.to_owned()
 }
 
+/// Fetches a rice that is listed in a pantry.
+fn listed(paths: &Paths, pantry: Option<&str>, id: &str) -> Result<Package> {
+    let (found, mut notes) = pantry::find(paths, pantry, id)?;
+    if found.rice.unavailable {
+        notes.push("Its repository could not be reached when the pantry last looked".into());
+    }
+    let (temp, dir) = pantry::fetch(&paths.temp(), &found.rice.entry, false)?;
+    let real = check::check(&dir, false).manifest.map(|m| m.package.id);
+    if real.is_some_and(|real| real != id) {
+        return Err(Error::new(format!(
+            "the package that is listed as `{id}` calls itself something else"
+        )));
+    }
+    Ok(Package {
+        dir,
+        from: found.address(),
+        commit: Some(found.rice.entry.commit),
+        notes,
+        _temps: vec![temp],
+    })
+}
+
 /// Fetches a package. Plain dotfiles without a `donburi.toml` are turned into one.
 pub fn open(paths: &Paths, from: &str, mut options: Options) -> Result<Package> {
+    if let Some((pantry, id)) = pantry::parse(from)
+        && (pantry.is_some() || !Path::new(from).exists())
+    {
+        return listed(paths, pantry, id);
+    }
     let mut temps = Vec::new();
     let known = origin(from);
     let dir = if is_git(from) {
@@ -76,7 +107,7 @@ pub fn open(paths: &Paths, from: &str, mut options: Options) -> Result<Package> 
         let (url, branch) = from
             .split_once('#')
             .map_or((from, None), |(u, b)| (u, Some(b)));
-        clone(url, branch, &to)?;
+        git::clone(url, branch, &to)?;
         options.origin.get_or_insert_with(|| url.to_owned());
         temps.push(temp);
         to
@@ -100,6 +131,7 @@ pub fn open(paths: &Paths, from: &str, mut options: Options) -> Result<Package> 
         return Ok(Package {
             dir,
             from: known,
+            commit: None,
             notes: Vec::new(),
             _temps: temps,
         });
@@ -110,49 +142,25 @@ pub fn open(paths: &Paths, from: &str, mut options: Options) -> Result<Package> 
     Ok(Package {
         dir,
         from: known,
+        commit: None,
         notes: made.notes,
         _temps: temps,
     })
 }
 
-fn clone(url: &str, branch: Option<&str>, to: &Path) -> Result<()> {
-    let mut git = Command::new("git");
-    // No hooks or templates, no helper programs named by the address, and no password prompts.
-    git.args([
-        "-c",
-        "core.hooksPath=/dev/null",
-        "-c",
-        "protocol.ext.allow=never",
-        "-c",
-        "core.fsmonitor=false",
-    ])
-    .args([
-        "clone",
-        "--quiet",
-        "--depth=1",
-        "--template=",
-        "--no-recurse-submodules",
-    ])
-    .env("GIT_TERMINAL_PROMPT", "0")
-    .env("GIT_LFS_SKIP_SMUDGE", "1")
-    .stdin(Stdio::null());
-    if let Some(branch) = branch {
-        git.arg(format!("--branch={branch}"));
-    }
-    let output = git
-        .arg("--")
-        .arg(url)
-        .arg(to)
-        .output()
-        .map_err(|e| Error::new(format!("cannot run git: {e}. Is it installed?")))?;
-    if !output.status.success() {
-        return Err(Error::new(format!(
-            "cannot fetch {url}: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        )));
-    }
-    let git = to.join(".git");
-    fs::remove_dir_all(&git).doing("remove", &git)
+/// Whether this is a path that stays below where it starts.
+pub(crate) fn is_plain_path(path: &str) -> bool {
+    !path.is_empty()
+        && !path.contains(char::is_control)
+        && Path::new(path)
+            .components()
+            .all(|p| matches!(p, Component::Normal(_)))
+        && !path.split('/').any(|p| p.is_empty() || p == ".")
+}
+
+/// A path in a folder, if no link leads outside the folder.
+pub(crate) fn inside(dir: &Path, path: &str) -> std::result::Result<PathBuf, String> {
+    check::inside(dir, path)
 }
 
 /// What a package would run, for people to read before importing it.
@@ -191,7 +199,14 @@ pub fn review(dir: &Path) -> Result<(Manifest, Review)> {
                 Some(command) => {
                     format!("starts with the session, by running: {}", command.join(" "))
                 }
-                None => "starts with the session".into(),
+                None => match adapter.filter(|a| !adapter::built_in().contains_key(&a.tool.id)) {
+                    // The package says itself how to start this one.
+                    Some(a) => format!(
+                        "starts with the session, by running: {}",
+                        a.commands.start.clone().unwrap_or_default().join(" ")
+                    ),
+                    None => "starts with the session".into(),
+                },
             },
             Some(Start::Compositor) => "started by the compositor's config".into(),
             Some(Start::OnDemand) | None => "runs when used".into(),

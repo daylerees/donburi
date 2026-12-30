@@ -11,6 +11,7 @@ rust-version = "1.90"
 donburi-core = { path = "crates/donburi-core" }
 diffy = "0.5"
 clap = { version = "4", features = ["derive"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 include_dir = "0.7"
 schemars = "1"
 regex = "1"

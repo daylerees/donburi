@@ -20,7 +20,8 @@ use crate::{
     manifest::Manifest,
     source::{self, Review},
     store::{
-        Doing, Env, Error, ORIGIN, ORIGINAL, Result, Store, Temp, exists, read_toml, write_toml,
+        Doing, Env, Error, ORIGIN, ORIGINAL, Origin, Result, Store, Temp, exists, read_toml,
+        write_toml,
     },
     switch::Switcher,
 };
@@ -237,18 +238,21 @@ pub fn prepare(store: &Store, env: &Env, from: Option<&str>) -> Result<Update> {
     fs::rename(theirs.join("package"), merged.join("package")).doing("create", &merged)?;
     out.keep_details(env, &original, &merged)?;
     out.keep_choices(env, &merged)?;
-    write_toml(
-        &merged.join(ORIGIN),
-        &crate::store::Origin {
-            from: package.from.clone(),
-        },
-    )?;
+    let origin = Origin {
+        from: package.from.clone(),
+        commit: package.commit.clone(),
+    };
+    write_toml(&merged.join(ORIGIN), &origin)?;
     out.same = out.added.is_empty()
         && out.changed.is_empty()
         && out.removed.is_empty()
         && out.merged.is_empty()
         && out.conflicts.is_empty()
         && same_package(&old_package, &original.0, &package.dir)?;
+    if out.same && env.commit != origin.commit && env.origin.as_ref() == Some(&origin.from) {
+        // Otherwise this version would be announced as new for ever.
+        write_toml(&env.dir.join(ORIGIN), &origin)?;
+    }
 
     let new = store.load_from(&merged)?;
     if let Some(p) = check::check_manifest(&new.effective(), &merged.join("package"), false)
@@ -296,7 +300,7 @@ fn same_package(old: &Path, original: &str, new: &Path) -> Result<bool> {
 }
 
 /// What the new package would run that the old one did not.
-fn new_programs(old: &Path, new: &Path, review: &Review) -> Result<Vec<String>> {
+pub(crate) fn new_programs(old: &Path, new: &Path, review: &Review) -> Result<Vec<String>> {
     let before = source::review(old).map(|(_, r)| r).unwrap_or_default();
     // Line numbers move, so only the text counts.
     let text = |l: &String| l.splitn(3, ':').last().unwrap_or_default().to_owned();
