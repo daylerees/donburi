@@ -32,6 +32,8 @@ use crate::{
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Error {
     message: String,
+    /// Compositors to choose from, when the files have several and none was named.
+    pub choices: Vec<String>,
     /// Set only by tests that pretend the computer lost power.
     pub(crate) crash: bool,
 }
@@ -40,7 +42,16 @@ impl Error {
     pub fn new(message: impl Into<String>) -> Self {
         Error {
             message: message.into(),
+            choices: Vec::new(),
             crash: false,
+        }
+    }
+
+    /// The files have several compositors, and one must be named.
+    pub(crate) fn choose(message: impl Into<String>, choices: Vec<String>) -> Self {
+        Error {
+            choices,
+            ..Error::new(message)
         }
     }
 
@@ -48,6 +59,7 @@ impl Error {
     pub(crate) fn crash() -> Self {
         Error {
             message: "crash".into(),
+            choices: Vec::new(),
             crash: true,
         }
     }

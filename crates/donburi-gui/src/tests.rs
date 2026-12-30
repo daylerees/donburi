@@ -1,0 +1,300 @@
+//! Presses the real buttons, against a throwaway home folder.
+
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU32, Ordering},
+};
+
+use donburi_core::{store::Paths, switch::Desktop};
+use iced::Size;
+use iced_test::Simulator;
+
+use crate::{
+    app::{App, Browse, Effect, Message, Page},
+    jobs::Job,
+};
+
+struct Gui {
+    home: PathBuf,
+    app: App,
+    copied: Vec<String>,
+    browsed: Vec<Browse>,
+}
+
+impl Gui {
+    fn new() -> Self {
+        static COUNT: AtomicU32 = AtomicU32::new(0);
+        let n = COUNT.fetch_add(1, Ordering::Relaxed);
+        let home = std::env::temp_dir().join(format!("donburi-gui-{}-{n}", std::process::id()));
+        fs::create_dir_all(&home).unwrap();
+        let mut gui = Gui {
+            app: App::new(Paths::under(&home)),
+            home,
+            copied: Vec::new(),
+            browsed: Vec::new(),
+        };
+        gui.run(vec![Effect::Run(
+            Box::new(Job::Load),
+            crate::app::Kind::Quiet,
+        )]);
+        gui
+    }
+
+    fn with_example() -> Self {
+        let mut gui = Gui::new();
+        gui.click("Import");
+        gui.send(Message::Field(example()));
+        gui.click("Look inside");
+        gui.click("Add it");
+        gui.click("Close");
+        gui
+    }
+
+    fn run(&mut self, effects: Vec<Effect>) {
+        for effect in effects {
+            match effect {
+                Effect::Run(job, _) if matches!(*job, Job::Open(_)) => {}
+                Effect::Run(job, kind) => {
+                    let result = job.run(&self.app.paths);
+                    self.send(Message::Done(Box::new(result), kind));
+                }
+                Effect::Browse(what) => self.browsed.push(what),
+                Effect::Copy(text) => self.copied.push(text),
+            }
+        }
+    }
+
+    fn send(&mut self, message: Message) {
+        let effects = self.app.step(message);
+        self.run(effects);
+    }
+
+    fn sees(&self, words: &str) -> bool {
+        self.window().find(words).is_ok()
+    }
+
+    /// Tall enough that nothing has to be scrolled to.
+    fn window(&self) -> Simulator<'_, Message> {
+        Simulator::with_size(
+            iced::Settings::default(),
+            Size::new(1040.0, 6000.0),
+            self.app.view(),
+        )
+    }
+
+    fn click(&mut self, words: &str) {
+        let mut window = self.window();
+        window
+            .click(words)
+            .unwrap_or_else(|_| panic!("there is no `{words}` to press"));
+        let messages: Vec<_> = window.into_messages().collect();
+        for message in messages {
+            self.send(message);
+        }
+    }
+
+    fn write(&self, path: &str, text: &str) {
+        let path = self.home.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+}
+
+impl Drop for Gui {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.home);
+    }
+}
+
+fn example() -> String {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/quiet-forest")
+        .display()
+        .to_string()
+}
+
+#[test]
+fn an_import_is_shown_before_it_is_added() {
+    let mut gui = Gui::new();
+    assert!(gui.sees("No environments yet"));
+    gui.click("Import");
+    gui.click("Look inside");
+    assert!(matches!(gui.app.page, Page::Import), "nothing was typed");
+    gui.send(Message::Field(example()));
+    gui.click("Look inside");
+    assert!(gui.sees("Quiet Forest") && gui.app.items.is_empty());
+    gui.click("Add it");
+    assert_eq!(gui.app.items.len(), 1);
+    assert!(gui.sees("Add to login screen") && gui.sees("Waybar"));
+}
+
+#[test]
+fn a_bad_address_is_explained_and_can_be_corrected() {
+    let mut gui = Gui::new();
+    gui.click("Import");
+    gui.send(Message::Field("/nowhere/at/all".into()));
+    gui.click("Look inside");
+    assert!(gui.app.notice.as_ref().is_some_and(|n| n.bad));
+    assert!(gui.app.busy.is_none() && matches!(gui.app.page, Page::Import));
+    assert_eq!(gui.app.field, "/nowhere/at/all");
+}
+
+#[test]
+fn several_compositors_are_offered_as_buttons() {
+    let mut gui = Gui::new();
+    gui.write("dots/.config/sway/config", "gaps inner 5\n");
+    gui.write("dots/.config/niri/config.kdl", "// x\n");
+    gui.click("Import");
+    gui.send(Message::Field("~/dots".into()));
+    gui.click("Look inside");
+    assert!(gui.sees("Which desktop do you want?") && gui.app.notice.is_none());
+    gui.click("sway");
+    gui.click("Add it");
+    assert_eq!(gui.app.items[0].env.manifest.environment.compositor, "sway");
+}
+
+#[test]
+fn parts_can_be_turned_off() {
+    let mut gui = Gui::with_example();
+    let on = |gui: &Gui| gui.app.items[0].env.is_enabled("waybar");
+    assert!(on(&gui));
+    gui.send(Message::Toggle("waybar".into(), false));
+    assert!(!on(&gui) && gui.app.busy.is_none());
+}
+
+#[test]
+fn using_an_environment_and_going_back_keeps_the_users_files() {
+    let mut gui = Gui::with_example();
+    gui.write(".config/waybar/style.css", "mine");
+    let file = gui.home.join(".config/waybar/style.css");
+    gui.click("Use on this desktop");
+    assert!(gui.sees("Set aside, and returned when you go back"));
+    assert_eq!(fs::read_to_string(&file).unwrap(), "mine", "only asked");
+    gui.click("Use it");
+    assert_ne!(fs::read_to_string(&file).unwrap(), "mine");
+    assert!(gui.sees("In use"));
+    // It cannot be removed while it is in use.
+    gui.click("Remove");
+    assert!(matches!(gui.app.page, Page::Home));
+    gui.click("Use my own files");
+    assert!(gui.sees("Returned to how it was"));
+    gui.send(Message::Submit);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "mine");
+    assert_eq!(gui.app.status.as_ref().unwrap().current, Desktop::Original);
+}
+
+#[test]
+fn removing_asks_first() {
+    let mut gui = Gui::with_example();
+    gui.click("Remove");
+    gui.click("Cancel");
+    assert_eq!(gui.app.items.len(), 1);
+    gui.click("Remove");
+    gui.send(Message::Submit);
+    assert!(gui.app.items.is_empty() && gui.sees("No environments yet"));
+}
+
+#[test]
+fn an_export_that_looks_private_needs_a_yes() {
+    let mut gui = Gui::with_example();
+    let live = gui.app.items[0]
+        .env
+        .dir
+        .join("live/config/kitty/kitty.conf");
+    let text = fs::read_to_string(&live).unwrap();
+    fs::write(
+        &live,
+        text + "\n# api_key = \"sk-9f8a7b6c5d4e3f2a1b0c9d8e\"\n",
+    )
+    .unwrap();
+    gui.click("Export");
+    assert!(gui.sees("Looks private"));
+    gui.click("Write the file");
+    let file = PathBuf::from(&gui.app.field);
+    assert!(!file.exists() && file.starts_with(&gui.home));
+    gui.send(Message::Submit);
+    assert!(!file.exists(), "the Enter key asks too");
+    gui.send(Message::PrivateIsFine(true));
+    gui.click("Write the file");
+    assert!(file.exists());
+}
+
+#[test]
+fn a_clean_export_is_written_once() {
+    let mut gui = Gui::with_example();
+    gui.click("Export");
+    assert!(!gui.sees("Looks private"));
+    gui.click("Choose");
+    assert_eq!(gui.browsed, [Browse::Save]);
+    let file = PathBuf::from(&gui.app.field);
+    gui.click("Write the file");
+    let first = fs::read(&file).unwrap();
+    gui.click("Export");
+    gui.click("Write the file");
+    assert!(gui.app.notice.as_ref().is_some_and(|n| n.bad));
+    assert_eq!(fs::read(&file).unwrap(), first);
+}
+
+#[test]
+fn nothing_else_starts_while_something_is_being_done() {
+    let mut gui = Gui::with_example();
+    let first = gui.app.step(Message::Toggle("mako".into(), false));
+    assert_eq!(first.len(), 1);
+    for message in [
+        Message::Toggle("waybar".into(), false),
+        Message::Go(crate::app::Go::Use),
+        Message::Submit,
+        Message::Back,
+        Message::Recover,
+    ] {
+        assert!(gui.app.step(message).is_empty());
+    }
+    gui.run(first);
+    assert!(gui.app.busy.is_none());
+}
+
+#[test]
+fn pictures_are_shown_and_broken_ones_are_not() {
+    let mut gui = Gui::new();
+    let from = gui.home.join("p");
+    let copy = |name: &str| {
+        let to = from.join(name);
+        fs::create_dir_all(to.parent().unwrap()).unwrap();
+        fs::copy(Path::new(&example()).join(name), to).unwrap();
+    };
+    for name in [
+        "README.md",
+        "files/niri/config.kdl",
+        "files/waybar/config.jsonc",
+        "files/waybar/style.css",
+        "files/mako/config",
+        "files/fuzzel/fuzzel.ini",
+        "files/kitty/kitty.conf",
+    ] {
+        copy(name);
+    }
+    let text = fs::read_to_string(Path::new(&example()).join("donburi.toml")).unwrap();
+    let text = text.replace(
+        "\n[environment]",
+        "\n[[package.previews]]\nfile = \"shot.png\"\nalt = \"A green desktop\"\n\n[environment]",
+    );
+    for (n, good) in [true, false].into_iter().enumerate() {
+        let id = format!("donburi/pic-{n}");
+        gui.write("p/donburi.toml", &text.replace("donburi/quiet-forest", &id));
+        if good {
+            image::RgbaImage::new(3000, 2000)
+                .save(from.join("shot.png"))
+                .unwrap();
+        } else {
+            gui.write("p/shot.png", "not a picture");
+        }
+        gui.click("Import");
+        gui.send(Message::Field(from.display().to_string()));
+        gui.click("Look inside");
+        gui.click("Add it");
+        assert_eq!(gui.app.chosen.as_ref(), Some(&id));
+        assert_eq!(gui.sees("A green desktop"), good);
+        assert_eq!(gui.app.picture.as_ref().unwrap().1.is_some(), good);
+    }
+}

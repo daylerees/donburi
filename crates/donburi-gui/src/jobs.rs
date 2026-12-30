@@ -1,0 +1,306 @@
+//! Work that reads or changes files. It runs away from the window, so the window never freezes.
+
+use std::{path::PathBuf, process::Command, sync::Arc};
+
+use donburi_core::{
+    check,
+    common::{Role, Start},
+    convert::{self, Options},
+    export::{self, Draft},
+    manifest::Manifest,
+    packages::{self, Needs},
+    privacy::Identity,
+    session,
+    source::{self, Package, Review},
+    store::{Env, Error, Paths, Store},
+    switch::{self, Change, Desktop, Status, Switcher},
+};
+use iced::widget::image::Handle;
+
+/// Pictures come from other people's packages, so their size is limited.
+const MAX_SIDE: u32 = 16_384;
+const MAX_MEMORY: u64 = 256 * 1024 * 1024;
+
+/// One component, as shown in the list.
+#[derive(Debug, Clone)]
+pub struct Part {
+    pub key: String,
+    pub name: String,
+    /// Its jobs and how it starts.
+    pub about: String,
+    pub roles: Vec<Role>,
+    pub on: bool,
+}
+
+/// An imported environment.
+#[derive(Debug, Clone)]
+pub struct Item {
+    pub env: Env,
+    pub compositor: String,
+    pub parts: Vec<Part>,
+}
+
+/// Something found in a folder, `.rice` file or repository, and not imported yet.
+pub struct Found {
+    pub package: Package,
+    pub manifest: Manifest,
+    pub review: Review,
+}
+
+/// What an environment needs installed.
+#[derive(Debug)]
+pub struct Programs {
+    pub needs: Needs,
+    pub commands: Vec<String>,
+}
+
+#[derive(Clone)]
+pub enum Job {
+    Load,
+    Picture(Env),
+    Programs(Env),
+    Fetch {
+        from: String,
+        compositor: Option<String>,
+    },
+    Import(Arc<Found>),
+    Create {
+        name: String,
+        compositor: Option<String>,
+    },
+    Draft {
+        env: Env,
+        keep_choices: bool,
+    },
+    Write {
+        draft: Arc<Draft>,
+        to: PathBuf,
+    },
+    Plan(Desktop),
+    Switch(Desktop),
+    Toggle {
+        env: Env,
+        part: String,
+        on: bool,
+    },
+    Remove(Env),
+    Login(Env),
+    Recover,
+    Open(PathBuf),
+}
+
+/// What a job found or did.
+#[derive(Clone)]
+pub enum Done {
+    Loaded(Vec<Item>, Status),
+    Picture(String, Option<Handle>),
+    /// Nothing if this distribution is not known.
+    Programs(String, Option<Arc<Programs>>),
+    Fetched(Arc<Found>),
+    Added {
+        id: String,
+        notes: Vec<String>,
+    },
+    Drafted(Arc<Draft>),
+    Wrote(PathBuf),
+    Planned(Desktop, Vec<Change>),
+    Switched(Desktop),
+    Toggled,
+    Removed,
+    Login(Vec<String>),
+    Recovered,
+    Opened,
+}
+
+impl Job {
+    pub fn run(self, paths: &Paths) -> Result<Done, Error> {
+        let store = Store::new(paths.clone());
+        Ok(match self {
+            Job::Load => {
+                let items = store.list()?.into_iter().map(item).collect();
+                Done::Loaded(items, switch::status(paths)?)
+            }
+            Job::Picture(env) => Done::Picture(env.id().into(), picture(&env)),
+            Job::Programs(env) => {
+                let programs = match packages::distro() {
+                    Some(distro) => {
+                        let needs = packages::needs(&env, distro)?;
+                        let commands = needs.commands(distro);
+                        Some(Arc::new(Programs { needs, commands }))
+                    }
+                    None => None,
+                };
+                Done::Programs(env.id().into(), programs)
+            }
+            Job::Fetch { from, compositor } => {
+                let options = Options {
+                    compositor,
+                    ..Options::default()
+                };
+                let package = source::open(paths, &from, options)?;
+                let (manifest, review) = source::review(&package.dir)?;
+                Done::Fetched(Arc::new(Found {
+                    package,
+                    manifest,
+                    review,
+                }))
+            }
+            Job::Import(found) => Done::Added {
+                id: store.import(&found.package.dir)?.id().into(),
+                notes: Vec::new(),
+            },
+            Job::Create { name, compositor } => {
+                let id = if name.contains('/') {
+                    name
+                } else {
+                    format!("local/{name}")
+                };
+                let options = Options {
+                    id: Some(id),
+                    compositor,
+                    origin: None,
+                };
+                let made = convert::capture(paths, &options)?;
+                Done::Added {
+                    id: store.import(made.folder.path())?.id().into(),
+                    notes: made.notes,
+                }
+            }
+            Job::Draft { env, keep_choices } => Done::Drafted(Arc::new(export::draft(
+                &store,
+                &env,
+                Identity::current(),
+                keep_choices,
+            )?)),
+            Job::Write { draft, to } => {
+                if to.exists() {
+                    return Err(Error::new(format!(
+                        "{} already exists. Choose another name",
+                        to.display()
+                    )));
+                }
+                draft.write(&to)?;
+                Done::Wrote(to)
+            }
+            Job::Plan(to) => {
+                let changes = Switcher::open(store)?.plan(&to)?;
+                Done::Planned(to, changes)
+            }
+            Job::Switch(to) => {
+                Switcher::open(store)?.switch(&to)?;
+                Done::Switched(to)
+            }
+            Job::Toggle { env, part, on } => {
+                Switcher::open(store)?.set_enabled(&env, &part, on)?;
+                Done::Toggled
+            }
+            Job::Remove(env) => {
+                Switcher::open(store)?.remove(&env)?;
+                Done::Removed
+            }
+            Job::Login(env) => {
+                Done::Login(session::login_entry(paths, Some(&env), &cli()?)?.commands)
+            }
+            Job::Recover => {
+                session::recover(&store)?;
+                Done::Recovered
+            }
+            Job::Open(path) => {
+                let mut child = Command::new("xdg-open").arg(&path).spawn().map_err(|e| {
+                    Error::new(format!("cannot open {} with xdg-open: {e}", path.display()))
+                })?;
+                std::thread::spawn(move || child.wait());
+                Done::Opened
+            }
+        })
+    }
+}
+
+/// The command line program, which runs the sessions. It is installed next to this one.
+fn cli() -> Result<PathBuf, Error> {
+    let beside = std::env::current_exe()
+        .ok()
+        .map(|p| p.with_file_name("donburi"));
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    beside
+        .into_iter()
+        .chain(std::env::split_paths(&path).map(|d| d.join("donburi")))
+        .find(|p| p.is_file())
+        .ok_or_else(|| {
+            Error::new("the `donburi` command is not installed, and login sessions need it")
+        })
+}
+
+fn item(env: Env) -> Item {
+    let adapters = check::adapters(&env.dir.join("package"));
+    let parts = env
+        .manifest
+        .components
+        .iter()
+        .map(|(key, c)| {
+            let tool = adapters
+                .get(c.adapter.as_ref().unwrap_or(key))
+                .map(|a| &a.tool);
+            let roles = c
+                .provides
+                .clone()
+                .or_else(|| tool.map(|t| t.provides.clone()))
+                .unwrap_or_default();
+            let starts = match c.start.or(tool.and_then(|t| t.default_start)) {
+                Some(Start::Session) => "starts with the session",
+                Some(Start::Compositor) => "started by the compositor's config",
+                Some(Start::OnDemand) | None => "opens when used",
+            };
+            let jobs: Vec<_> = roles
+                .iter()
+                .map(|r| r.to_string().replace('-', " "))
+                .collect();
+            let about = if jobs.is_empty() {
+                starts.to_owned()
+            } else {
+                format!("{}, {starts}", jobs.join(", "))
+            };
+            Part {
+                key: key.clone(),
+                name: tool.map_or_else(|| key.clone(), |t| t.name.clone()),
+                about,
+                roles,
+                on: env.is_enabled(key),
+            }
+        })
+        .collect();
+    let id = &env.manifest.environment.compositor;
+    let compositor = adapters
+        .get(id)
+        .map_or_else(|| id.clone(), |a| a.tool.name.clone());
+    Item {
+        env,
+        compositor,
+        parts,
+    }
+}
+
+/// The package's first screenshot, made small enough to draw quickly.
+fn picture(env: &Env) -> Option<Handle> {
+    let package = env.dir.join("package").canonicalize().ok()?;
+    let file = &env.manifest.package.previews.first()?.file;
+    let file = package.join(file).canonicalize().ok()?;
+    if !file.starts_with(&package) {
+        return None;
+    }
+    let mut reader = image::ImageReader::open(file)
+        .ok()?
+        .with_guessed_format()
+        .ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_SIDE);
+    limits.max_image_height = Some(MAX_SIDE);
+    limits.max_alloc = Some(MAX_MEMORY);
+    reader.limits(limits);
+    let small = reader.decode().ok()?.thumbnail(1600, 1000).into_rgba8();
+    Some(Handle::from_rgba(
+        small.width(),
+        small.height(),
+        small.into_raw(),
+    ))
+}

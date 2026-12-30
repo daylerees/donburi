@@ -589,10 +589,13 @@ fn choose<'a>(found: &'a [Found<'a>], wanted: Option<&str>) -> Result<&'a Found<
             "there is no donburi.toml, and no config for a compositor Donburi knows",
         )),
         (None, [one]) => Ok(one),
-        (None, _) => Err(Error::new(format!(
-            "there are configs for {}. Choose one with --compositor <name>",
-            ids.join(", ")
-        ))),
+        (None, _) => Err(Error::choose(
+            format!(
+                "there are configs for {}. Choose one with --compositor <name>",
+                ids.join(", ")
+            ),
+            ids.iter().map(ToString::to_string).collect(),
+        )),
         (Some(id), _) => all
             .iter()
             .find(|f| f.adapter.tool.id == id)

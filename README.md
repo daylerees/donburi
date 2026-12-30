@@ -8,10 +8,11 @@ environment without logging out.
 See [PLAN.md](PLAN.md).
 
 ```sh
-cargo run -- check examples/quiet-forest   # check a package
-cargo run -- docs                          # everything needed to write one, also for LLMs
-cargo run -- adapters niri                 # what Donburi knows about a program
-cargo run -- schema manifest               # JSON Schema for editors
+cargo run -p donburi -- check examples/quiet-forest   # check a package
+cargo run -p donburi -- docs                          # everything needed to write one, also for LLMs
+cargo run -p donburi-gui                              # the window
+cargo run -p donburi -- adapters niri                 # what Donburi knows about a program
+cargo run -p donburi -- schema manifest               # JSON Schema for editors
 ```
 
 ## Sessions
@@ -68,6 +69,9 @@ tests/sessions/run   # real Sway, niri and Hyprland in Docker; needs a GPU rende
 tests/programs/run   # starts known programs the way their adapters say, in the same way
 tests/packages/run   # asks seven distributions whether the package names exist
 ```
+
+The window's tests press its real buttons. If it looks broken on your graphics driver, start it with
+`ICED_BACKEND=tiny-skia` to draw without the graphics card.
 
 - [Building a package](docs/AUTHORING.md)
 - [`donburi.toml` reference](docs/reference/manifest.md)

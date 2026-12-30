@@ -48,6 +48,10 @@ library sits under a CLI and an iced GUI.
    - [ ] The same for Gentoo, Nix and the AUR
 4. **More sessions**: Umbriel, i3 on a real X server
 5. **GUI** in iced
+   - [x] List, details, parts on and off, programs needed, import, copy, export, login entry, use
+   - [ ] Taking screenshots for a package, editing its name, summary and licence
+   - [ ] Full keyboard use and screen readers, which iced does not offer yet
+   - [ ] Desktop entry and icon, with packaging
 6. **More adapters**, mainly compositors, then window managers built from source
 7. **Full desktops** (Plasma, GNOME, COSMIC, Xfce), system-wide parts, Nix
 8. **Marketplace**: public index, publishing, signatures, reports and takedowns
