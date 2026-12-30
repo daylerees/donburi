@@ -3,12 +3,16 @@
 
 use std::collections::BTreeMap;
 
-use donburi_core::{common::Role, pantry::Listing};
+use donburi_core::{
+    common::Role,
+    pantry::Listing,
+    starter::{self, Plan, Shape},
+};
 use iced::{
     Color, Point, Rectangle, Renderer, Size, Theme,
     border::Radius,
     mouse,
-    widget::canvas::{Frame, Geometry, Path, Program},
+    widget::canvas::{Frame, Geometry, Path, Program, Stroke},
 };
 
 use crate::jobs::Item;
@@ -204,4 +208,244 @@ impl<Message> Program<Message> for Desk {
         }
         vec![frame.into_geometry()]
     }
+}
+
+/// How the desktop of a new rice will look: its wallpaper, bar, windows and a notification.
+pub struct Sketch<'a>(pub &'a Plan);
+
+impl<Message> Program<Message> for Sketch<'_> {
+    type State = ();
+
+    #[allow(clippy::too_many_lines, clippy::cast_precision_loss)]
+    fn draw(
+        &self,
+        (): &(),
+        renderer: &Renderer,
+        _: &Theme,
+        bounds: Rectangle,
+        _: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let plan = self.0;
+        let set = plan.set();
+        let mut frame = Frame::new(renderer, bounds.size());
+        let Size { width, height } = bounds.size();
+        let get = |c: &str| c.parse().unwrap_or(Color::BLACK);
+        let (ground, raised, text, dim) = (
+            get(set.background),
+            get(set.surface),
+            get(set.text),
+            get(set.dim),
+        );
+        let accent: Color = plan.accent().parse().unwrap_or(raised);
+        // An own picture is shown below this one.
+        if plan.picture.is_none() {
+            frame.fill_rectangle(Point::ORIGIN, bounds.size(), ground);
+        }
+        if plan.picture.is_none() {
+            for (shape, [r, g, b]) in starter::scene(plan) {
+                let colour = Color::from_rgb8(r, g, b);
+                match shape {
+                    Shape::Disc { x, y, r } => {
+                        let disc = Path::circle(Point::new(x * height, y * height), r * height);
+                        frame.fill(&disc, colour);
+                    }
+                    Shape::Ring { x, y, r, wide } => {
+                        let middle = (r - wide / 2.0) * height;
+                        let ring = Path::circle(Point::new(x * height, y * height), middle);
+                        let line = Stroke::default()
+                            .with_width(wide * height)
+                            .with_color(colour);
+                        frame.stroke(&ring, line);
+                    }
+                    Shape::Hill { .. } => {
+                        let hill = Path::new(|p| {
+                            p.move_to(Point::new(0.0, height));
+                            for n in 0..=80 {
+                                let x = width * n as f32 / 80.0;
+                                p.line_to(Point::new(x, shape.top(x / height) * height));
+                            }
+                            p.line_to(Point::new(width, height));
+                            p.close();
+                        });
+                        frame.fill(&hill, colour);
+                    }
+                }
+            }
+        }
+        // One pixel of a screen that is 1080 high, and a little more, or the lines would vanish.
+        let u = height / 1080.0 * 1.5;
+        let gap = f32::from(plan.gaps) * u;
+        let round = f32::from(plan.corners) * u;
+        let line = 2.0 * u;
+
+        // The bar, and what it leaves for the windows.
+        let (mut top, mut left, mut bottom) = (0.0, 0.0, height);
+        let bar = match plan.shell.as_str() {
+            "waybar" => plan.bar.as_str(),
+            starter::NONE => "",
+            _ => "floating",
+        };
+        let away = (f32::from(plan.gaps).max(8.0)) * u;
+        let tall = if ["floating", "islands"].contains(&bar) {
+            38.0 * u
+        } else {
+            32.0 * u
+        };
+        let small = (round - 4.0 * u).max(0.0);
+        match bar {
+            "floating" | "islands" => {
+                let w = width - 2.0 * away;
+                let pieces = if bar == "floating" {
+                    vec![(away, w)]
+                } else {
+                    vec![
+                        (away, 100.0 * u),
+                        (width / 2.0 - 70.0 * u, 140.0 * u),
+                        (width - away - 170.0 * u, 170.0 * u),
+                    ]
+                };
+                for (x, w) in pieces {
+                    let edge = 2.0 * line;
+                    block(&mut frame, x, away, w, tall, round, raised);
+                    block(
+                        &mut frame,
+                        x + line,
+                        away + line,
+                        w - edge,
+                        tall - edge,
+                        round - line,
+                        ground,
+                    );
+                }
+                top = away + tall;
+                words(
+                    &mut frame,
+                    away,
+                    away,
+                    w,
+                    tall,
+                    u,
+                    small,
+                    [text, dim, accent],
+                );
+            }
+            "top" | "bottom" => {
+                let y = if bar == "top" { 0.0 } else { height - tall };
+                block(&mut frame, 0.0, y, width, tall, 0.0, ground);
+                let edge = if bar == "top" { tall - u } else { y };
+                block(&mut frame, 0.0, edge, width, u, 0.0, raised);
+                words(&mut frame, 0.0, y, width, tall, u, 0.0, [text, dim, accent]);
+                if bar == "top" {
+                    top = tall;
+                } else {
+                    bottom = y;
+                }
+            }
+            "side" => {
+                let w = 48.0 * u;
+                block(&mut frame, 0.0, 0.0, w, height, 0.0, ground);
+                block(
+                    &mut frame,
+                    8.0 * u,
+                    10.0 * u,
+                    32.0 * u,
+                    30.0 * u,
+                    small,
+                    accent,
+                );
+                for n in 0..2 {
+                    let y = (58.0 + 34.0 * n as f32) * u;
+                    block(&mut frame, 20.0 * u, y, 8.0 * u, 8.0 * u, 4.0 * u, text);
+                }
+                let y = height - 58.0 * u;
+                block(&mut frame, 8.0 * u, y, 32.0 * u, 48.0 * u, small, accent);
+                left = w;
+            }
+            _ => {}
+        }
+
+        // Two windows, the first one in use. The second leaves room for the wallpaper.
+        let (x, y) = (left + gap, top + gap);
+        let w = (width - left - 3.0 * gap) / 2.0;
+        let h = bottom - top - 2.0 * gap;
+        for (n, (x, edge)) in [(x, accent), (x + w + gap, raised)].into_iter().enumerate() {
+            let (y, h) = if n == 0 {
+                (y, h)
+            } else {
+                (y + h * 0.56, h * 0.44)
+            };
+            block(&mut frame, x, y, w, h, round, edge);
+            let inner = (round - line).max(0.0);
+            let (w, h) = (w - 2.0 * line, h - 2.0 * line);
+            block(&mut frame, x + line, y + line, w, h, inner, ground);
+            let each = set.terminal[1..7].iter().map(|c| get(c));
+            for (n, colour) in [accent, text, text].into_iter().chain(each).enumerate() {
+                let share = [0.3, 0.62, 0.46, 0.2, 0.34, 0.27, 0.4, 0.22, 0.3][n];
+                let down = y + (24.0 + 26.0 * n as f32) * u;
+                if down + 20.0 * u < y + h {
+                    block(
+                        &mut frame,
+                        x + 20.0 * u,
+                        down,
+                        w * share,
+                        8.0 * u,
+                        4.0 * u,
+                        colour,
+                    );
+                }
+            }
+        }
+        if plan.notifications != starter::NONE || plan.is_complete_shell() {
+            let (w, h) = (300.0 * u, 74.0 * u);
+            let (x, y) = (width - w - 26.0 * u, top + gap + 14.0 * u);
+            let inner = (round - line).max(0.0);
+            block(&mut frame, x, y, w, h, round, accent);
+            let edge = 2.0 * line;
+            block(
+                &mut frame,
+                x + line,
+                y + line,
+                w - edge,
+                h - edge,
+                inner,
+                ground,
+            );
+            for (n, w) in [110.0, 210.0].into_iter().enumerate() {
+                let y = y + (22.0 + 24.0 * n as f32) * u;
+                block(&mut frame, x + 18.0 * u, y, w * u, 8.0 * u, 4.0 * u, text);
+            }
+        }
+        vec![frame.into_geometry()]
+    }
+}
+
+fn block(frame: &mut Frame, x: f32, y: f32, w: f32, h: f32, round: f32, colour: Color) {
+    let round = round.min(h / 2.0).min(w / 2.0).max(0.0);
+    let size = Size::new(w.max(0.5), h.max(0.5));
+    let path = Path::rounded_rectangle(Point::new(x, y), size, round.into());
+    frame.fill(&path, colour);
+}
+
+/// What is on a bar: workspaces, a clock, and a few words at the end.
+#[allow(clippy::too_many_arguments, clippy::cast_precision_loss)]
+fn words(
+    frame: &mut Frame,
+    x: f32,
+    y: f32,
+    w: f32,
+    tall: f32,
+    u: f32,
+    round: f32,
+    [text, dim, accent]: [Color; 3],
+) {
+    let middle = y + tall / 2.0 - 4.0 * u;
+    let mut word = |x: f32, w: f32, colour| block(frame, x, middle, w, 8.0 * u, 4.0 * u, colour);
+    word(x + 46.0 * u, 8.0 * u, text);
+    word(x + 72.0 * u, 8.0 * u, dim);
+    word(x + w / 2.0 - 45.0 * u, 90.0 * u, text);
+    for n in 0..3 {
+        word(x + w - (50.0 + 48.0 * n as f32) * u, 32.0 * u, dim);
+    }
+    let (x, y) = (x + 5.0 * u, y + 5.0 * u);
+    block(frame, x, y, 28.0 * u, tall - 10.0 * u, round, accent);
 }

@@ -1,0 +1,64 @@
+#!/bin/bash
+# Runs in the container. Arguments: a number, then what to choose.
+if [ "$(id -u)" = 0 ]; then
+    chmod a+rw /dev/dri/renderD128
+    install -d -o tester -m 700 /run/tester
+    exec su tester -c "XDG_RUNTIME_DIR=/run/tester dbus-run-session -- bash $0 $* 2>&1"
+fi
+n=$1 wm=$2 shell=$3 bar=$4 launcher=$5 notifications=$6 terminal=$7 colors=$8 wallpaper=$9 font=${10} size=${11}
+export PATH="$HOME/bin:$PATH"
+mkdir -p ~/bin; cp /src/target/debug/donburi ~/bin/
+bad=0
+no() { echo "not ok: $*"; bad=1; }
+donburi new "t/Rice $n" --compositor "$wm" --shell "$shell" --bar "$bar" --launcher "$launcher" \
+    --notifications "$notifications" --terminal "$terminal" --colors "$colors" --wallpaper "$wallpaper" \
+    --font "$font" --corners "$size" --gaps "$size" || no new
+live=~/.local/share/donburi/envs/t/rice-$n/live/config
+says() { "$@" >/tmp/check 2>&1 || { no "$*"; cat /tmp/check; }; }
+case $wm in
+    niri) says niri validate --config "$live/niri/config.kdl" ;;
+    sway) WLR_BACKENDS=headless says sway --validate --config "$live/sway/config" ;;
+    hyprland) says Hyprland --verify-config --config "$live/hypr/hyprland.lua" ;;
+esac
+[ -e "$live/fuzzel" ] && says fuzzel --check-config --config "$live/fuzzel/fuzzel.ini"
+[ -e "$live/foot" ] && says foot --check-config --config "$live/foot/foot.ini"
+[ -e "$live/ghostty" ] && says ghostty +validate-config --config-file="$live/ghostty/config"
+[ -e "$live/noctalia" ] && says noctalia config validate "$live/noctalia/config.toml"
+
+printf 'output HEADLESS-1 resolution 1600x900\ndefault_border none\n' >/tmp/outer
+WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 sway -c /tmp/outer >/tmp/outer.log 2>&1 &
+first() { (cd /run/tester && ls -d wayland-? 2>/dev/null) | grep -vxF "$1" | head -1; }
+for _ in $(seq 50); do outer=$(first none); [ -n "$outer" ] && break; sleep 0.1; done
+if [ "$wm" = hyprland ]; then # see tests/sessions/inside
+    printf 'prefer-no-csd\nhotkey-overlay { skip-at-startup; }\nlayout { gaps 0; focus-ring { off; }; default-column-width { proportion 1.0; }; }\n' >/tmp/outer.kdl; cp /usr/bin/niri /tmp/outer-niri
+    WAYLAND_DISPLAY=$outer /tmp/outer-niri -c /tmp/outer.kdl >/tmp/outer-niri.log 2>&1 &
+    for _ in $(seq 50); do inner=$(first "$outer"); [ -n "$inner" ] && break; sleep 0.1; done
+    outer=$inner
+fi
+printf '#!/bin/sh\n[ "$1" = --session ] && shift\nexec /usr/bin/niri "$@"\n' >~/bin/niri; chmod +x ~/bin/niri
+WAYLAND_DISPLAY=$outer donburi session "t/rice-$n" >/tmp/session.log 2>&1 & session=$!
+for _ in $(seq 100); do [ -e ~/.local/state/donburi/logs/swaybg.log ] && break; sleep 0.1; done
+sleep 2.5
+# The programs are opened as a key would do it, with what the session gave its programs.
+in=$(tr '\0' '\n' </proc/"$(pgrep -n -x swaybg)"/environ | grep -E '^(WAYLAND_DISPLAY|SWAYSOCK|NIRI_SOCKET|HYPRLAND_INSTANCE_SIGNATURE|KITTY_CONFIG_DIRECTORY|NOCTALIA_[A-Z_]*|XDG_CURRENT_DESKTOP)=')
+[ -n "$in" ] || no "no session"
+open() { env $in "$@" >"/tmp/open-$1.log" 2>&1 & }
+shot() { env $in grim "/pictures/$n-$1.png" || no "picture"; }
+open "$terminal"; sleep 1.5; open "$terminal"; sleep 1.5
+[ "$notifications" = none ] || env $in notify-send "Fresh rice" "Notifications look like this" || no notify-send
+sleep 1; shot desk
+case $shell-$launcher in
+    noctalia-*) env $in noctalia msg panel-toggle launcher || no "noctalia launcher" ;;
+    *-rofi) open rofi -show drun ;;
+    *-wofi) open wofi --show drun ;;
+    *) open fuzzel ;;
+esac
+sleep 1.5; shot launcher
+want="swaybg $terminal"
+[ "$shell" = none ] || want="$want ${shell/quickshell/qs}"
+[ "$shell" = noctalia ] || [ "$notifications" = none ] || want="$want $notifications"
+[ "$shell" = noctalia ] || want="$want $launcher"
+for p in $want; do pgrep "^\.?$p" >/dev/null || pgrep -f "(^|/)$p( |$)" >/dev/null || no "$p is not running"; done
+grep -HniE "error|warn|unknown|invalid|deprecated|failed|critical" ~/.local/state/donburi/logs/*.log /tmp/open-*.log | sed 's/^/log: /' | cut -c1-260 | sort -u | head -40
+[ $bad = 0 ] && echo "ok $n: $wm $shell $launcher $notifications $terminal"
+kill -TERM "$session"; wait "$session" 2>/dev/null

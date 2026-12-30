@@ -17,6 +17,19 @@ cargo run -p donburi -- schema manifest               # JSON Schema for editors
 
 `cargo run -p donburi -- launcher` adds the window to your app launcher.
 
+## Making your own
+
+```sh
+donburi new "Quiet Forest"                         # sensible choices, with programs you have
+donburi new "Loud Forest" --compositor sway --shell quickshell --colors nord --corners 0
+donburi new "sam/My Nori" --from donburi-nori      # your own version of a rice you have
+```
+
+Or press New rice in the window, which draws the desktop while you choose. You pick the window
+manager, shell, launcher, notifications, terminal, colours, corners, gaps, font and wallpaper, and
+get a complete desktop with every file yours to change. `donburi new --help` lists the choices.
+`--from` takes your changes along and leaves the first one as it is.
+
 ## Sharing
 
 ```sh
@@ -100,6 +113,7 @@ read the list, and look at your pictures.
 ```sh
 cargo test           # includes crashes at every step, and hostile archives and repositories
 tests/sessions/run   # real Sway, niri and Hyprland in Docker; needs a GPU render node
+tests/starters/run   # makes new rices, and runs them with their programs open
 tests/startup/run    # real systemd and D-Bus: programs start only where they should
 tests/login/run      # real sudo and polkit: only the right password changes the login screen
 tests/programs/run   # starts known programs the way their adapters say, in the same way

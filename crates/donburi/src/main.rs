@@ -5,7 +5,10 @@ use std::{
     time::Duration,
 };
 
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{
+    Parser, Subcommand, ValueEnum,
+    builder::{PossibleValue, PossibleValuesParser},
+};
 use donburi_core::{
     activation::{self, State},
     adapter, check,
@@ -21,6 +24,7 @@ use donburi_core::{
     privacy::Identity,
     session, shelve,
     source::{self, Review},
+    starter::{self, Plan},
     store::{Env, Error, Paths, Store},
     switch::{self, Change, Desktop, Switcher},
     update::{self, Update},
@@ -32,6 +36,69 @@ use donburi_core::{
 struct Cli {
     #[command(subcommand)]
     command: Command,
+}
+
+/// What a new rice is made of. Programs that are installed are preferred.
+#[derive(clap::Args)]
+struct Choices {
+    /// Window manager
+    #[arg(long, value_parser = ids(starter::COMPOSITORS))]
+    compositor: Option<String>,
+    #[arg(long, value_parser = ids(starter::SHELLS))]
+    shell: Option<String>,
+    /// Shape of the bar, for Waybar
+    #[arg(long, value_parser = ids(starter::BARS))]
+    bar: Option<String>,
+    #[arg(long, value_parser = ids(starter::LAUNCHERS))]
+    launcher: Option<String>,
+    #[arg(long, value_parser = ids(starter::NOTIFICATIONS))]
+    notifications: Option<String>,
+    #[arg(long, value_parser = ids(starter::TERMINALS))]
+    terminal: Option<String>,
+    #[arg(long, value_parser = PossibleValuesParser::new(starter::COLORS.iter().map(|c| c.id)))]
+    colors: Option<String>,
+    /// Another accent, as #rrggbb
+    #[arg(long)]
+    accent: Option<String>,
+    #[arg(long, value_parser = ids(starter::FONTS))]
+    font: Option<String>,
+    /// How round corners are, in pixels
+    #[arg(long)]
+    corners: Option<u8>,
+    /// Space between windows, in pixels
+    #[arg(long)]
+    gaps: Option<u8>,
+    /// hills, rings, plain, or a picture of your own
+    #[arg(long)]
+    wallpaper: Option<String>,
+}
+
+fn ids(all: &'static [starter::Choice]) -> PossibleValuesParser {
+    PossibleValuesParser::new(all.iter().map(|c| PossibleValue::new(c.id).help(c.about)))
+}
+
+impl Choices {
+    fn plan(self, name: String) -> Plan {
+        let usual = Plan::suited(&starter::installed());
+        let wallpaper = self.wallpaper.unwrap_or(usual.wallpaper);
+        let drawn = starter::WALLPAPERS.iter().any(|w| w.id == wallpaper);
+        Plan {
+            name,
+            compositor: self.compositor.unwrap_or(usual.compositor),
+            shell: self.shell.unwrap_or(usual.shell),
+            bar: self.bar.unwrap_or(usual.bar),
+            launcher: self.launcher.unwrap_or(usual.launcher),
+            notifications: self.notifications.unwrap_or(usual.notifications),
+            terminal: self.terminal.unwrap_or(usual.terminal),
+            colors: self.colors.unwrap_or(usual.colors),
+            accent: self.accent,
+            font: self.font.unwrap_or(usual.font),
+            corners: self.corners.unwrap_or(usual.corners),
+            gaps: self.gaps.unwrap_or(usual.gaps),
+            picture: (!drawn).then(|| (&wallpaper).into()),
+            wallpaper: if drawn { wallpaper } else { "plain".into() },
+        }
+    }
 }
 
 #[derive(Subcommand)]
@@ -67,6 +134,16 @@ enum Command {
         /// Do not ask before importing
         #[arg(long)]
         yes: bool,
+    },
+    /// Start a new rice, from a few choices or from one you have
+    New {
+        /// Such as "Quiet Forest", or "sam/Quiet Forest" to share it
+        name: String,
+        /// Copy this environment, with your changes to it, instead of starting from choices
+        #[arg(long, conflicts_with = "Choices")]
+        from: Option<String>,
+        #[command(flatten)]
+        choices: Choices,
     },
     /// Make an environment from the desktop you use now. Only reads your files
     Create {
@@ -602,6 +679,22 @@ fn manage(command: Command) -> Result<String, Error> {
                 ready.file,
                 ready.text,
                 list("The pantry is at", &to),
+            )
+        }
+        Command::New {
+            name,
+            from,
+            choices,
+        } => {
+            let made = match from {
+                Some(from) => starter::copy(&store, &store.find(&from)?, &name)?,
+                None => starter::create(&store, &choices.plan(name))?,
+            };
+            format!(
+                "Made {0}. Change its files here:\n  {1}\n{2}See what it needs with `donburi packages {0}`, and try it with `donburi session {0}`\n",
+                made.env.id(),
+                made.env.dir.join("live").display(),
+                list("To know", &made.notes)
             )
         }
         Command::Create { name, compositor } => {

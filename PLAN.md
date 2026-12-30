@@ -52,6 +52,7 @@ library sits under a CLI and an iced GUI.
 4. **More sessions**: Umbriel, i3 on a real X server
 5. **GUI** in iced
    - [x] List, details, parts on and off, programs needed, import, copy, export, login entry, use
+   - [x] Starting a new rice from choices, or from one that is there, with a drawing of it
    - [x] Taking screenshots for a package, editing its name, summary and licence
    - [x] Pictures that load as they come into view, and the window in the environment's own colours
    - [ ] Changing a package's id, and crediting the one it was made from

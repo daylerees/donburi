@@ -20,6 +20,7 @@ pub mod privacy;
 pub mod session;
 pub mod shelve;
 pub mod source;
+pub mod starter;
 pub mod store;
 pub mod switch;
 pub mod update;

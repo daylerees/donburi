@@ -1,0 +1,38 @@
+[window]
+padding = { x = 14, y = 14 }
+
+[font]
+size = 11
+normal = { family = "JetBrains Mono" }
+
+[colors.primary]
+background = "<<background>>"
+foreground = "<<text>>"
+
+[colors.cursor]
+text = "<<on>>"
+cursor = "<<accent>>"
+
+[colors.selection]
+text = "<<on>>"
+background = "<<accent>>"
+
+[colors.normal]
+black = "<<color0>>"
+red = "<<color1>>"
+green = "<<color2>>"
+yellow = "<<color3>>"
+blue = "<<color4>>"
+magenta = "<<color5>>"
+cyan = "<<color6>>"
+white = "<<color7>>"
+
+[colors.bright]
+black = "<<color8>>"
+red = "<<color9>>"
+green = "<<color10>>"
+yellow = "<<color11>>"
+blue = "<<color12>>"
+magenta = "<<color13>>"
+cyan = "<<color14>>"
+white = "<<color15>>"

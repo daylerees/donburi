@@ -26,6 +26,7 @@ use donburi_core::{
     privacy::Identity,
     session,
     source::{self, Package, Review},
+    starter::{self, Plan},
     store::{Env, Error, Paths, Store},
     switch::{self, Change, Desktop, Status, Switcher},
     update::{self, Update},
@@ -93,6 +94,11 @@ pub fn cover(found: &pantry::Found) -> (String, String) {
 /// The file name under which an environment's small picture is kept.
 pub const THUMB: &str = "";
 
+/// The name of a chosen wallpaper among the pictures.
+pub fn wallpaper(path: &Path) -> (String, String) {
+    ("wallpaper:".into(), path.display().to_string())
+}
+
 /// The most room a picture is given, and a small one.
 const LARGE: (u32, u32) = (1600, 1000);
 const SMALL: (u32, u32) = (192, 120);
@@ -140,6 +146,8 @@ pub enum Job {
     Cover(pantry::Found),
     /// Reads the picture of something that is not imported yet.
     Preview(Arc<Found>),
+    /// Reads the wallpaper that was chosen for a new rice.
+    Wallpaper(PathBuf),
     /// Reads an environment's first picture, for the list.
     Thumb(Env),
     Picture(Env, String),
@@ -153,6 +161,11 @@ pub enum Job {
         name: String,
         compositor: Option<String>,
     },
+    /// Which programs a new rice could be made of are here already.
+    Installed,
+    /// Starts a new rice from choices, or from an environment and a name.
+    New(Box<Plan>),
+    Copy(Env, String),
     Draft {
         env: Env,
         keep_choices: bool,
@@ -220,6 +233,7 @@ pub enum Done {
         id: String,
         notes: Vec<String>,
     },
+    Installed(BTreeSet<&'static str>),
     Drafted(Arc<Draft>),
     Wrote(PathBuf),
     Planned(Desktop, Vec<Change>),
@@ -395,6 +409,27 @@ impl Job {
                 let made = convert::capture(paths, &options)?;
                 Done::Added {
                     id: store.import(made.folder.path())?.id().into(),
+                    notes: made.notes,
+                }
+            }
+            Job::Wallpaper(path) => {
+                let (whose, file) = wallpaper(&path);
+                let found = File::open(&path).ok();
+                let handle = found.and_then(|f| fit(BufReader::new(f), LARGE));
+                Done::Picture(whose, file, handle)
+            }
+            Job::Installed => Done::Installed(starter::installed()),
+            Job::New(plan) => {
+                let made = starter::create(&store, &plan)?;
+                Done::Added {
+                    id: made.env.id().into(),
+                    notes: made.notes,
+                }
+            }
+            Job::Copy(env, name) => {
+                let made = starter::copy(&store, &env, &name)?;
+                Done::Added {
+                    id: made.env.id().into(),
                     notes: made.notes,
                 }
             }

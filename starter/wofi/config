@@ -1,0 +1,9 @@
+show=drun
+width=560
+height=420
+prompt=Search
+term=<<terminal>>
+allow_images=true
+image_size=22
+insensitive=true
+no_actions=true

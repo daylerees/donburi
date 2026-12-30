@@ -23,6 +23,7 @@ pub enum Icon {
     Login,
     Logout,
     Pencil,
+    Plus,
     Refresh,
     Screen,
     Search,
@@ -36,7 +37,7 @@ pub enum Icon {
 }
 
 /// What is inside a square of 24, drawn with a line of 2.
-const SHAPES: [(Icon, &str); 21] = [
+const SHAPES: [(Icon, &str); 22] = [
     (Icon::Box, "M4 8l8-4 8 4v8l-8 4-8-4z M4 8l8 4 8-4 M12 12v8"),
     (Icon::Check, "M5 12.5l4.5 4.5L19 7.5"),
     (Icon::Copy, "M9 9h11v11H9z M15 9V4H4v11h5"),
@@ -57,6 +58,7 @@ const SHAPES: [(Icon, &str); 21] = [
         Icon::Pencil,
         "M4 20l1-4.5L16 4.5l3.5 3.5L8.5 19z M13.5 7l3.5 3.5",
     ),
+    (Icon::Plus, "M12 5v14 M5 12h14"),
     (
         Icon::Refresh,
         "M20 12a8 8 0 1 1-2.4-5.7L20 8.5 M20 4v4.5h-4.5",

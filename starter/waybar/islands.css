@@ -1,0 +1,10 @@
+.modules-left, .modules-center, .modules-right {
+  background: <<background>>;
+  border: 2px solid <<surface>>;
+  border-radius: <<radius>>px;
+  padding: 0 6px;
+}
+#workspaces button, #workspaces button:hover {
+  border-radius: <<radius.inner>>px;
+  margin: 4px 1px;
+}

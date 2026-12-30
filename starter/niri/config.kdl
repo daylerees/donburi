@@ -1,0 +1,63 @@
+prefer-no-csd
+
+hotkey-overlay {
+    skip-at-startup
+}
+
+// Programs are started by Donburi, from donburi.toml, so that each can be turned off.
+// swaybg draws the wallpaper. This colour shows until it has started.
+layout {
+    gaps <<gap>>
+    background-color "<<background>>"
+    default-column-width { proportion 0.5; }
+    focus-ring {
+        off
+    }
+    border {
+        on
+        width <<border>>
+        active-color "<<accent>>"
+        inactive-color "<<surface>>"
+    }
+}
+
+window-rule {
+    geometry-corner-radius <<radius>>
+    clip-to-geometry true
+}
+
+binds {
+<<binds>>
+    Mod+Q { close-window; }
+    Mod+Left { focus-column-left; }
+    Mod+Right { focus-column-right; }
+    Mod+Up { focus-window-or-workspace-up; }
+    Mod+Down { focus-window-or-workspace-down; }
+    Mod+Shift+Left { move-column-left; }
+    Mod+Shift+Right { move-column-right; }
+    Mod+Shift+Up { move-window-up-or-to-workspace-up; }
+    Mod+Shift+Down { move-window-down-or-to-workspace-down; }
+    Mod+1 { focus-workspace 1; }
+    Mod+Shift+1 { move-column-to-workspace 1; }
+    Mod+2 { focus-workspace 2; }
+    Mod+Shift+2 { move-column-to-workspace 2; }
+    Mod+3 { focus-workspace 3; }
+    Mod+Shift+3 { move-column-to-workspace 3; }
+    Mod+4 { focus-workspace 4; }
+    Mod+Shift+4 { move-column-to-workspace 4; }
+    Mod+5 { focus-workspace 5; }
+    Mod+Shift+5 { move-column-to-workspace 5; }
+    Mod+F { maximize-column; }
+    Mod+V { toggle-window-floating; }
+    Mod+Shift+E { quit; }
+    Mod+Shift+Slash { show-hotkey-overlay; }
+
+    XF86AudioRaiseVolume allow-when-locked=true { spawn "wpctl" "set-volume" "-l" "1" "@DEFAULT_AUDIO_SINK@" "5%+"; }
+    XF86AudioLowerVolume allow-when-locked=true { spawn "wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@" "5%-"; }
+    XF86AudioMute allow-when-locked=true { spawn "wpctl" "set-mute" "@DEFAULT_AUDIO_SINK@" "toggle"; }
+    XF86MonBrightnessUp allow-when-locked=true { spawn "brightnessctl" "set" "5%+"; }
+    XF86MonBrightnessDown allow-when-locked=true { spawn "brightnessctl" "set" "5%-"; }
+}
+
+// Last, so that it wins over everything above.
+include "@DONBURI_LOCAL@/machine.kdl"

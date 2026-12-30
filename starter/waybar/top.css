@@ -1,0 +1,6 @@
+window#waybar {
+  border-bottom: 1px solid <<surface>>;
+}
+#clock {
+  color: <<accent>>;
+}

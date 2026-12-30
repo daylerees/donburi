@@ -1,0 +1,27 @@
+# Every key: https://docs.noctalia.dev
+# Changes made in Noctalia's settings window are kept apart from this file and win over it.
+
+[shell]
+setup_wizard_enabled = false
+font_family = "<<font>>"
+corner_radius_scale = <<radius.scale>>
+
+[theme]
+mode = "<<scheme>>"
+source = "custom"
+custom_palette = "Rice"           # palettes/Rice.json
+
+[bar.default]
+position = "top"
+margin_edge = <<gap>>
+margin_ends = <<gap>>
+radius = <<radius>>
+radius_top_left = <<radius>>
+radius_top_right = <<radius>>
+radius_bottom_left = <<radius>>
+radius_bottom_right = <<radius>>
+
+# swaybg draws the wallpaper. To let Noctalia do it, turn this on, turn swaybg off in
+# donburi.toml, and add "wallpaper" to what noctalia provides there.
+[wallpaper]
+enabled = false

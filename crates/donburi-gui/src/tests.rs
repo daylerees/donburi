@@ -767,3 +767,89 @@ fn waiting_is_shown_and_failing_is_not_waiting() {
     gui.app.page = Page::Import;
     assert!(!gui.sees("Look inside") && gui.sees("Getting the files…"));
 }
+
+#[test]
+fn a_new_rice_is_made_from_choices() {
+    let mut gui = Gui::new();
+    gui.click("New rice");
+    assert!(gui.app.begin.installed.is_some());
+    gui.click("Make it");
+    assert!(matches!(gui.app.page, Page::New), "it has no name");
+    gui.send(Message::Field("Loud Forest".into()));
+    for choice in ["Sway", "Waybar", "Side", "Rofi", "dunst", "foot", "Nord"] {
+        gui.click(choice);
+    }
+    gui.click("Rings");
+    // What was chosen is still there after looking at something else.
+    gui.click("Import");
+    gui.click("New rice");
+    gui.send(Message::Field("Loud Forest".into()));
+    gui.click("Make it");
+    let env = &gui.app.items[0].env;
+    assert_eq!(env.id(), "local/loud-forest");
+    assert_eq!(env.manifest.environment.compositor, "sway");
+    let parts: Vec<_> = env.manifest.components.keys().map(String::as_str).collect();
+    assert_eq!(parts, ["dunst", "foot", "rofi", "swaybg", "waybar"]);
+    assert_eq!(env.manifest.appearance.palette["background"], "#2e3440");
+    assert!(matches!(gui.app.page, Page::Home) && gui.sees("Loud Forest"));
+    // The next one begins anew, and cannot have the same name.
+    gui.click("New rice");
+    assert_eq!(gui.app.begin.plan.colors, "nori");
+    gui.send(Message::Field("loud forest".into()));
+    gui.click("Make it");
+    assert!(gui.app.notice.as_ref().is_some_and(|n| n.bad));
+    assert_eq!(gui.app.field, "loud forest");
+}
+
+#[test]
+fn a_complete_shell_needs_no_launcher() {
+    let mut gui = Gui::new();
+    gui.click("New rice");
+    assert!(gui.sees("Launcher") && gui.sees("Bar"));
+    gui.click("Noctalia");
+    assert!(!gui.sees("Launcher") && !gui.sees("Bar"));
+}
+
+#[test]
+fn a_new_rice_has_the_users_wallpaper() {
+    let mut gui = Gui::new();
+    let shot = gui.home.join("me.png");
+    image::RgbaImage::new(30, 20).save(&shot).unwrap();
+    gui.click("New rice");
+    gui.click("Your own picture");
+    assert_eq!(gui.browsed, [Browse::Picture]);
+    gui.send(Message::Browsed(Some(shot)));
+    assert_eq!(gui.ready(), 1, "the drawing shows it");
+    gui.send(Message::Field("mine".into()));
+    gui.click("Make it");
+    let live = gui.app.items[0]
+        .env
+        .dir
+        .join("live/data/backgrounds/mine.png");
+    assert!(live.is_file());
+}
+
+#[test]
+fn a_new_rice_starts_from_one_that_is_there() {
+    let mut gui = Gui::new();
+    gui.click("New rice");
+    gui.click("From a rice you have");
+    assert!(gui.sees("Open the pantry"), "there are none to start from");
+    drop(gui);
+
+    let mut gui = Gui::with_example();
+    gui.click("Make your own version");
+    assert!(gui.app.begin.copying);
+    gui.send(Message::Field("sam/Loud Forest".into()));
+    gui.click("Make it");
+    assert_eq!(gui.app.items.len(), 2);
+    assert_eq!(gui.app.chosen.as_deref(), Some("sam/loud-forest"));
+    // Another way to the same.
+    gui.click("New rice");
+    gui.click("From a rice you have");
+    assert_eq!(gui.app.begin.from, gui.app.chosen, "the one looked at");
+    gui.send(Message::Field("Third".into()));
+    gui.send(Message::CopyOf("donburi/quiet-forest".into()));
+    gui.click("Make it");
+    assert_eq!(gui.app.items.len(), 3);
+}

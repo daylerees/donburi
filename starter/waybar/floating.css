@@ -1,0 +1,12 @@
+window#waybar > box {
+  background: <<background>>;
+  border: 2px solid <<surface>>;
+  border-radius: <<radius>>px;
+}
+#workspaces button, #workspaces button:hover {
+  border-radius: <<radius.inner>>px;
+  margin: 5px 0 5px 5px;
+}
+#clock {
+  font-weight: bold;
+}

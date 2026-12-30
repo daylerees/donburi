@@ -511,6 +511,61 @@ pub fn glowing(light: Color) -> impl Fn(&Theme, button::Status) -> button::Style
     }
 }
 
+/// A card that is one of several to choose from.
+pub fn option(chosen: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |theme, status| {
+        let mut out = card(theme, status);
+        out.shadow = Shadow::default();
+        if chosen {
+            out.background = Some(tint(theme, 0.14).into());
+            out.border = border::rounded(LARGE)
+                .width(2)
+                .color(theme.palette().primary);
+        }
+        out
+    }
+}
+
+/// The same in the colours it stands for.
+pub fn sample(
+    ground: Color,
+    ink: Color,
+    chosen: bool,
+) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |theme, status| button::Style {
+        background: Some(ground.into()),
+        text_color: ink,
+        ..option(chosen)(theme, status)
+    }
+}
+
+/// A round colour to choose.
+pub fn dot(colour: Color, chosen: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |theme, status| {
+        let over = status == button::Status::Hovered;
+        let ring = if chosen {
+            theme.palette().text
+        } else {
+            tone(theme, if over { 0.5 } else { 0.14 })
+        };
+        button::Style {
+            background: Some(colour.into()),
+            border: border::rounded(99)
+                .width(if chosen { 3 } else { 1 })
+                .color(ring),
+            ..button::Style::default()
+        }
+    }
+}
+
+/// The edge of the monitor that a new rice is shown on.
+pub fn monitor(theme: &Theme) -> container::Style {
+    container::Style::default()
+        .background(color!(0x0b0d10))
+        .border(border::rounded(ROUND).width(1).color(tone(theme, 0.25)))
+        .shadow(shade(theme, 20.0))
+}
+
 /// A button on top of a picture.
 pub fn glass(_: &Theme, status: button::Status) -> button::Style {
     let strength = if status == button::Status::Active {

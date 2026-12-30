@@ -1,0 +1,23 @@
+/* These change the packaged style, which is loaded first. */
+:root {
+  --cc-bg: <<background>>;
+  --noti-border-color: <<accent>>;
+  --noti-bg: <<background.numbers>>;
+  --noti-bg-alpha: 1;
+  --noti-bg-darker: <<background>>;
+  --noti-bg-hover: <<surface>>;
+  --noti-bg-focus: <<surface>>;
+  --noti-close-bg: <<surface>>;
+  --noti-close-bg-hover: <<accent>>;
+  --text-color: <<text>>;
+  --text-color-disabled: <<dim>>;
+  --bg-selected: <<accent>>;
+  --border: <<border>>px solid <<accent>>;
+  --border-radius: <<radius>>px;
+}
+* {
+  font-family: "<<font>>", <<font.kind>>;
+}
+.notification-content {
+  padding: 8px;
+}

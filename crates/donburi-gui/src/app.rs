@@ -12,6 +12,7 @@ use donburi_core::{
     export::Draft,
     manifest::ColorScheme,
     pantry::{FRESH, Query},
+    starter::Plan,
     store::{Env, Error, Paths},
     switch::{Change, Desktop, Status},
     update::Update,
@@ -27,7 +28,9 @@ use iced_runtime::image::{self, Allocation};
 
 use crate::{
     art,
-    jobs::{Card, Done, Found, Item, Job, Programs, Secret, Shelf, THUMB, by_hand, cover},
+    jobs::{
+        Card, Done, Found, Item, Job, Programs, Secret, Shelf, THUMB, by_hand, cover, wallpaper,
+    },
     style,
 };
 
@@ -60,6 +63,8 @@ pub enum Page {
     Peek(Box<Peek>),
     Review(Arc<Found>),
     Create,
+    /// A new rice, from choices or from an environment.
+    New,
     Export,
     Details,
     Update,
@@ -91,6 +96,19 @@ impl Page {
     pub fn is_dialog(&self) -> bool {
         matches!(self, Page::Use(..) | Page::Remove | Page::Password(_))
     }
+}
+
+/// What a new rice is made from. It is kept while the user looks at something else.
+#[derive(Default)]
+pub struct Begin {
+    pub plan: Plan,
+    /// Whether the user chose something, which finding out what is installed must not undo.
+    touched: bool,
+    /// Nothing until that is known.
+    pub installed: Option<BTreeSet<&'static str>>,
+    /// From an environment instead, and which one.
+    pub copying: bool,
+    pub from: Option<String>,
 }
 
 /// What is shown about the chosen environment.
@@ -270,6 +288,7 @@ pub struct App {
     pub field: String,
     /// Compositors to choose from, when the files have several.
     pub choices: Vec<String>,
+    pub begin: Begin,
     pub draft: Option<Arc<Draft>>,
     pub keep_choices: bool,
     pub private_is_fine: bool,
@@ -340,6 +359,11 @@ pub enum Message {
     /// Goes ahead with the page: fetch, import, make, write, switch or remove.
     Submit,
     Compositor(String),
+    /// The new rice with one choice changed.
+    Plan(Box<Plan>),
+    /// Whether the new rice starts from an environment.
+    Copying(bool),
+    CopyOf(String),
     Toggle(String, bool),
     KeepChoices(bool),
     Isolate(bool),
@@ -361,6 +385,9 @@ pub enum Go {
     Pantry,
     Import,
     Create,
+    New,
+    /// The same, from the environment that is looked at.
+    Remix,
     Export,
     Details,
     Update,
@@ -434,6 +461,7 @@ impl App {
             notice: None,
             field: String::new(),
             choices: Vec::new(),
+            begin: Begin::default(),
             draft: None,
             keep_choices: false,
             private_is_fine: false,
@@ -576,6 +604,10 @@ impl App {
                 .picked()
                 .and_then(|(card, _)| art::colour(&card.found.rice.palette, "accent")),
             Page::Peek(peek) => art::colour(&peek.card.found.rice.palette, "accent"),
+            Page::New if self.begin.copying => self
+                .copied_item()
+                .and_then(|i| art::colour(&i.env.manifest.appearance.palette, "accent")),
+            Page::New => art::colour(&self.begin.plan.palette(), "accent"),
             Page::Import | Page::Create => None,
             Page::Review(found) => art::colour(&found.manifest.appearance.palette, "accent"),
             _ => self
@@ -638,7 +670,7 @@ impl App {
             &self.page
         };
         // The pages that are not about an environment stay when another is chosen.
-        let about = !matches!(page, Page::Pantry | Page::Import | Page::Create);
+        let about = !matches!(page, Page::Pantry | Page::Import | Page::Create | Page::New);
         (
             std::mem::discriminant(page),
             self.chosen.clone().filter(|_| about),
@@ -723,9 +755,12 @@ impl App {
             operation::snap_to(PAGE, scrollable::RelativeOffset::START)
         };
         let focus = match self.page {
-            Page::Pantry | Page::Import | Page::Create | Page::Update | Page::Password(_) => {
-                operation::focus(FIELD)
-            }
+            Page::Pantry
+            | Page::Import
+            | Page::Create
+            | Page::New
+            | Page::Update
+            | Page::Password(_) => operation::focus(FIELD),
             _ => Task::none(),
         };
         Task::batch([tasks, scroll.chain(focus)])
@@ -779,6 +814,12 @@ impl App {
 
     pub fn item(&self) -> Option<&Item> {
         let id = self.chosen.as_ref()?;
+        self.items.iter().find(|i| i.env.id() == id)
+    }
+
+    /// The environment that a new rice starts from.
+    pub fn copied_item(&self) -> Option<&Item> {
+        let id = self.begin.from.as_ref()?;
         self.items.iter().find(|i| i.env.id() == id)
     }
 
@@ -1084,6 +1125,21 @@ impl App {
             }
             Message::Submit => return self.submit(),
             Message::Compositor(id) => return self.fetch(Some(id)),
+            Message::Plan(plan) => {
+                self.begin.plan = *plan;
+                self.begin.touched = true;
+            }
+            Message::Copying(on) => {
+                self.begin.copying = on;
+                if on && self.copied_item().is_none() {
+                    self.begin.from.clone_from(&self.chosen);
+                }
+                return self.copied_picture();
+            }
+            Message::CopyOf(id) => {
+                self.begin.from = Some(id);
+                return self.copied_picture();
+            }
             Message::Toggle(part, on) => {
                 if let Some(env) = self.env() {
                     return self.ask("Saving", Job::Toggle { env, part, on });
@@ -1124,6 +1180,12 @@ impl App {
                 if let (Page::Details, Some(path), Some(env)) = (&self.page, &path, self.env()) {
                     let job = Job::AddPicture(env, path.clone());
                     return self.ask("Adding the picture", job);
+                }
+                if let (Page::New, Some(path)) = (&self.page, &path) {
+                    self.begin.plan.picture = Some(path.clone());
+                    self.begin.touched = true;
+                    let load = self.load(wallpaper(path), Job::Wallpaper(path.clone()));
+                    return load.into_iter().collect();
                 }
                 if let Some(path) = path {
                     self.field = path.display().to_string();
@@ -1188,6 +1250,15 @@ impl App {
             }
             (Go::Import, _) => self.page = Page::Import,
             (Go::Create, _) => self.page = Page::Create,
+            (Go::New, _) => {
+                self.begin.copying = false;
+                return self.begin();
+            }
+            (Go::Remix, Some(env)) => {
+                self.begin.copying = true;
+                self.begin.from = Some(env.id().to_owned());
+                return self.begin();
+            }
             (Go::Off, _) => return self.ask("Looking", Job::Plan(Desktop::Original)),
             (Go::Use, Some(env)) => {
                 return self.ask(
@@ -1225,9 +1296,50 @@ impl App {
         Vec::new()
     }
 
+    /// Reads the large picture of the environment that a new rice starts from.
+    fn copied_picture(&mut self) -> Vec<Effect> {
+        let env = self.copied_item().map(|i| i.env.clone());
+        let first = env.and_then(|env| {
+            let file = env.manifest.package.previews.first()?.file.clone();
+            Some((env, file))
+        });
+        let load = first
+            .filter(|_| self.begin.copying)
+            .and_then(|(env, file)| {
+                let key = (env.id().to_owned(), file.clone());
+                self.load(key, Job::Picture(env, file))
+            });
+        load.into_iter().collect()
+    }
+
+    /// Opens the page for a new rice.
+    fn begin(&mut self) -> Vec<Effect> {
+        self.page = Page::New;
+        let mut out = self.copied_picture();
+        out.push(Effect::Run(Box::new(Job::Installed), Kind::Quiet));
+        out
+    }
+
     fn submit(&mut self) -> Vec<Effect> {
         match &self.page {
             Page::Import | Page::Create => self.fetch(None),
+            Page::New => {
+                let name = self.field.trim().to_owned();
+                if name.is_empty() {
+                    return Vec::new();
+                }
+                if !self.begin.copying {
+                    let plan = Plan {
+                        name,
+                        ..self.begin.plan.clone()
+                    };
+                    return self.ask("Making your rice", Job::New(Box::new(plan)));
+                }
+                match self.copied_item().map(|i| i.env.clone()) {
+                    Some(env) => self.ask("Making your rice", Job::Copy(env, name)),
+                    None => Vec::new(),
+                }
+            }
             Page::Pantry => {
                 let address = self.full(self.field.trim());
                 if address.is_empty() {
@@ -1419,7 +1531,17 @@ impl App {
                 .into_iter()
                 .collect()
             }
+            Done::Installed(here) => {
+                if !self.begin.touched {
+                    self.begin.plan = Plan::suited(&here);
+                }
+                self.begin.installed = Some(here);
+                Vec::new()
+            }
             Done::Added { id, notes } => {
+                if matches!(self.page, Page::New) {
+                    self.begin = Begin::default();
+                }
                 self.home();
                 self.chosen = Some(id);
                 self.tell("Added. Nothing on your desktop has changed yet", notes);

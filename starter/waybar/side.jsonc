@@ -1,0 +1,13 @@
+// Status bar. Modules: https://github.com/Alexays/Waybar/wiki
+{
+  "layer": "top",
+  "position": "left",
+  "width": 48,
+  "modules-left": ["<<workspaces>>"],
+  "modules-right": ["pulseaudio", "battery", "tray", "clock"],
+  "<<workspaces>>": { "format": "<<number>>" },
+  "clock": { "format": "{:%H\n%M}" },
+  "pulseaudio": { "format": "vol\n{volume}", "format-muted": "vol\noff" },
+  "battery": { "format": "bat\n{capacity}" },
+  "tray": { "spacing": 8 }
+}

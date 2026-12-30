@@ -125,6 +125,16 @@ Never include names, emails, `/home/<user>` paths, hostnames, coordinates, token
 caches. `donburi export` searches for these and removes metadata from pictures, but it cannot
 read what a screenshot shows.
 
+## Starting without files
+
+`donburi new <name>` writes a complete, working package from a few choices, such as
+`--compositor niri --shell waybar --launcher fuzzel --colors nord`. `donburi new --help` lists them.
+It is usually quicker and safer to change its files than to write them from nothing. They are in the
+folder it names, under `live/`, and `donburi export <name> --folder <folder>` makes a package of them.
+
+`donburi new <name> --from <environment>` begins with a copy of an environment instead. Keep the
+first author's name and licence.
+
 ## Starting from existing files
 
 - `donburi import <folder or git address>` turns plain dotfiles into a package.

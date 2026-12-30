@@ -1,0 +1,14 @@
+font=<<font>> 11
+background-color=<<background>>
+text-color=<<text>>
+border-color=<<accent>>
+border-size=<<border>>
+border-radius=<<radius>>
+width=340
+margin=16
+padding=14
+default-timeout=5000
+
+[urgency=critical]
+border-color=<<red>>
+default-timeout=0

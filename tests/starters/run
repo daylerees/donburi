@@ -1,0 +1,46 @@
+#!/bin/sh
+# Makes new rices with `donburi new`, asks each program to check its config, and runs them as real
+# sessions on a virtual screen with the terminal, launcher and a notification open.
+# Usage: tests/starters/run [folder for pictures]   Needs Docker and a GPU render node.
+set -eu
+cd "$(dirname "$0")/../.."
+cargo build -q
+docker build -q -t donburi-sessions tests/sessions >/dev/null
+docker build -q -t donburi-programs tests/programs >/dev/null
+out=$(mktemp -d)
+pictures=${1:-$out/pictures}
+mkdir -p "$pictures"; chmod 777 "$pictures"
+pictures=$(cd "$pictures" && pwd)
+# Every choice at least once, and every shell with every window manager.
+cat >"$out/all" <<'L'
+niri waybar floating fuzzel mako kitty nori hills jetbrains-mono 12
+sway waybar bottom rofi dunst foot matcha rings inter 0
+hyprland waybar islands wofi swaync alacritty sakura hills inter 16
+niri waybar side rofi swaync ghostty ume plain jetbrains-mono 8
+hyprland waybar top fuzzel dunst foot nord rings jetbrains-mono 4
+sway waybar floating wofi mako kitty yuzu hills jetbrains-mono 12
+niri quickshell top wofi dunst alacritty tokyo-night hills inter 10
+sway quickshell top fuzzel mako ghostty gruvbox rings jetbrains-mono 0
+hyprland quickshell top rofi swaync kitty rose-pine hills inter 14
+niri noctalia top fuzzel mako foot catppuccin-mocha hills inter 12
+sway noctalia top fuzzel mako alacritty catppuccin-latte rings inter 12
+hyprland noctalia top fuzzel mako kitty nori hills inter 12
+sway none top fuzzel none foot nord plain jetbrains-mono 0
+L
+n=0
+while read -r line; do
+    n=$((n + 1))
+    # shellcheck disable=SC2086
+    timeout 60 docker run --rm --cap-add=SYS_NICE --device /dev/dri/renderD128 -v "$PWD:/src:ro" -v "$pictures:/pictures" \
+        donburi-programs bash /src/tests/starters/inside "$n" $line >"$out/$n.log" 2>&1 </dev/null &
+    [ $((n % 5)) != 0 ] || wait
+done <"$out/all"
+wait
+failed=0
+for i in $(seq "$n"); do
+    if grep -q '^ok ' "$out/$i.log"; then grep '^ok ' "$out/$i.log"; else
+        echo "FAILED: $(sed -n "${i}p" "$out/all")"; tail -30 "$out/$i.log"; failed=1
+    fi
+done
+rm -rf "$out"
+exit $failed

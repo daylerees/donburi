@@ -1,0 +1,35 @@
+* {
+  font-family: "<<font>>", <<font.kind>>;
+  font-size: 15px;
+}
+window {
+  background-color: <<background>>;
+  border: <<border>>px solid <<accent>>;
+  border-radius: <<radius>>px;
+}
+#outer-box {
+  margin: 14px;
+}
+#input {
+  color: <<text>>;
+  background-color: <<surface>>;
+  border: none;
+  border-radius: <<radius.inner>>px;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+}
+#entry {
+  padding: 8px 10px;
+  border-radius: <<radius.inner>>px;
+}
+#entry:selected {
+  background-color: <<accent>>;
+  outline: none;
+}
+#text {
+  color: <<text>>;
+  margin-left: 10px;
+}
+#text:selected {
+  color: <<on>>;
+}

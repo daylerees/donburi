@@ -40,6 +40,12 @@ impl App {
         }
         let tiles = row![
             tile(
+                Icon::Plus,
+                "New rice",
+                "Choose the parts and colours",
+                self.free(Message::Go(Go::New))
+            ),
+            tile(
                 Icon::Grid,
                 "Open the pantry",
                 "Rices that people share",
@@ -175,6 +181,12 @@ impl App {
                 ),
             },
             act(Icon::Screen, "Use on this desktop", Look::Plain, use_here),
+            act(
+                Icon::Copy,
+                "Make your own version",
+                Look::Bare,
+                go(Go::Remix)
+            ),
             act(Icon::Up, "Update", Look::Bare, go(Go::Update)),
             act(Icon::Pencil, "Edit details", Look::Bare, go(Go::Details)),
             act(Icon::Share, "Export", Look::Bare, go(Go::Export)),

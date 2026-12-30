@@ -3,6 +3,7 @@
 mod banner;
 mod dialogs;
 mod home;
+mod new;
 mod pages;
 mod pantry;
 mod parts;
@@ -54,6 +55,7 @@ impl App {
                 self.review(found)
             }
             Page::Create => self.create(),
+            Page::New => self.new_rice(),
             Page::Export => self.export(),
             Page::Details => self.edit(),
             Page::Update => self.update_from(),
@@ -104,13 +106,21 @@ impl App {
             .width(Fill)
             .height(Fill)
             .style(style::curtain(whole));
+        // What is made stays in view while its parts are chosen.
+        let pinned = matches!(self.page, Page::New).then(|| {
+            let inside = container(self.new_rice_top()).max_width(WIDE).width(Fill);
+            container(inside)
+                .center_x(Fill)
+                .padding(iced::padding::horizontal(SIDE).top(28).bottom(18))
+                .style(style::sidebar)
+        });
         let trouble = self.interrupted().map(|says| {
             container(says)
                 .padding(iced::padding::horizontal(SIDE).top(16).bottom(8))
                 .width(Fill)
         });
         let main = stack![
-            column![trouble, stack![page, curtain]],
+            column![trouble, stack![column![pinned, page], curtain]],
             self.told(),
             self.progress(),
         ];
@@ -184,6 +194,12 @@ impl App {
                 "Pantry",
                 matches!(self.page, Page::Pantry) || (reviewing && self.from_pantry),
                 Go::Pantry
+            ),
+            place(
+                Icon::Plus,
+                "New rice",
+                matches!(self.page, Page::New),
+                Go::New
             ),
             place(
                 Icon::Down,

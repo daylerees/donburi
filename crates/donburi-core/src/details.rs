@@ -270,7 +270,7 @@ pub fn remove_picture(store: &Store, env: &Env, file: &str) -> Result<Env> {
     Ok(new)
 }
 
-fn kind(data: &[u8]) -> Option<&'static str> {
+pub(crate) fn kind(data: &[u8]) -> Option<&'static str> {
     if data.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some("png")
     } else if data.starts_with(b"\xff\xd8\xff") {

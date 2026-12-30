@@ -1,0 +1,28 @@
+[global]
+    width = 340
+    origin = top-right
+    offset = (16, 16)
+    font = <<font>> 11
+    frame_width = <<border>>
+    frame_color = "<<accent>>"
+    separator_color = frame
+    corner_radius = <<radius>>
+    padding = 14
+    horizontal_padding = 14
+    gap_size = 8
+
+[urgency_low]
+    background = "<<background>>"
+    foreground = "<<text>>"
+    timeout = 5
+
+[urgency_normal]
+    background = "<<background>>"
+    foreground = "<<text>>"
+    timeout = 5
+
+[urgency_critical]
+    background = "<<background>>"
+    foreground = "<<text>>"
+    frame_color = "<<red>>"
+    timeout = 0

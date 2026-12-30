@@ -1,0 +1,76 @@
+configuration {
+    modes: "drun,run,window";
+    show-icons: true;
+    terminal: "<<terminal>>";
+    display-drun: "Apps";
+    display-run: "Run";
+    display-window: "Windows";
+}
+
+/* Without this, Rofi's own theme shows through. */
+@theme "/dev/null"
+
+* {
+    font: "<<font>> 11";
+    background-color: transparent;
+    text-color: <<text>>;
+}
+
+window {
+    width: 560px;
+    background-color: <<background>>;
+    border: <<border>>px;
+    border-color: <<accent>>;
+    border-radius: <<radius>>px;
+    padding: 14px;
+}
+
+mainbox {
+    spacing: 12px;
+}
+
+inputbar {
+    children: [ prompt, entry ];
+    spacing: 10px;
+    padding: 10px 12px;
+    background-color: <<surface>>;
+    border-radius: <<radius.inner>>px;
+}
+
+prompt {
+    text-color: <<accent>>;
+}
+
+entry {
+    placeholder: "Search";
+    placeholder-color: <<dim>>;
+}
+
+listview {
+    lines: 8;
+    spacing: 4px;
+    scrollbar: false;
+}
+
+element {
+    padding: 8px 10px;
+    spacing: 10px;
+    border-radius: <<radius.inner>>px;
+}
+
+element selected {
+    background-color: <<accent>>;
+}
+
+element-text, element-icon {
+    text-color: inherit;
+    vertical-align: 0.5;
+}
+
+element-icon {
+    size: 22px;
+}
+
+element-text selected {
+    text-color: <<on>>;
+}

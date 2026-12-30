@@ -291,7 +291,7 @@ fn chezmoi(paths: &Paths, from: &Path, files: &[PathBuf], notes: &mut Vec<String
     Ok(temp)
 }
 
-fn slug(text: &str) -> String {
+pub(crate) fn slug(text: &str) -> String {
     let text: String = text
         .to_lowercase()
         .chars()

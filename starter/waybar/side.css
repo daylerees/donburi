@@ -1,0 +1,20 @@
+#workspaces {
+  margin-top: 8px;
+}
+#workspaces button, #workspaces button:hover {
+  padding: 6px 0;
+  margin: 3px 8px;
+  border-radius: <<radius.inner>>px;
+}
+#pulseaudio, #battery, #tray {
+  padding: 8px 0;
+  font-size: 11px;
+}
+#clock {
+  color: <<on>>;
+  background: <<accent>>;
+  font-weight: bold;
+  padding: 8px 0;
+  margin: 8px;
+  border-radius: <<radius.inner>>px;
+}
