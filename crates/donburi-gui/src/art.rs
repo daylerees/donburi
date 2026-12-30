@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use donburi_core::common::Role;
+use donburi_core::{common::Role, pantry::Listing};
 use iced::{
     Color, Point, Rectangle, Renderer, Size, Theme, border, mouse,
     widget::canvas::{Frame, Geometry, Path, Program},
@@ -23,8 +23,18 @@ pub struct Desk {
 
 impl Desk {
     pub fn new(item: &Item) -> Self {
-        let has = |role| item.parts.iter().any(|p| p.on && p.roles.contains(&role));
-        let palette = &item.env.manifest.appearance.palette;
+        let on = item.parts.iter().filter(|p| p.on);
+        let roles: Vec<_> = on.flat_map(|p| p.roles.iter().copied()).collect();
+        Desk::of(&item.env.manifest.appearance.palette, &roles)
+    }
+
+    /// For a rice that has no picture in its pantry.
+    pub fn listed(rice: &Listing, roles: &[Role]) -> Self {
+        Desk::of(&rice.palette, roles)
+    }
+
+    fn of(palette: &BTreeMap<String, String>, roles: &[Role]) -> Self {
+        let has = |role| roles.contains(&role);
         let get = |name, or| colour(palette, name).unwrap_or(or);
         // Greys, so that a package without colours is not shown as if it had some.
         let background = get("background", Color::from_rgb8(0x5b, 0x62, 0x6c));

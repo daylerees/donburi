@@ -940,8 +940,9 @@ const NO_PANTRY: &str =
     "there is no pantry to look in yet. Add one with `donburi pantry add <name> <address>`";
 
 fn look_after(paths: &Paths, command: PantryCommand) -> Result<String, Error> {
-    let count = |p: &pantry::Pantry| -> Result<usize, Error> {
-        Ok(p.catalog(paths)?.map_or(0, |c| c.rices.len()))
+    let rices = |n: usize| format!("{n} {}", if n == 1 { "rice" } else { "rices" });
+    let count = |p: &pantry::Pantry| -> Result<String, Error> {
+        Ok(rices(p.catalog(paths)?.map_or(0, |c| c.rices.len())))
     };
     Ok(match command {
         PantryCommand::List => {
@@ -951,13 +952,13 @@ fn look_after(paths: &Paths, command: PantryCommand) -> Result<String, Error> {
             }
             let mut out = String::new();
             for p in &all {
-                out += &format!("{}  {} rices  {}\n", p.name, count(p)?, p.address);
+                out += &format!("{}  {}  {}\n", p.name, count(p)?, p.address);
             }
             out
         }
         PantryCommand::Add { name, address } => {
             let new = pantry::add(paths, &name, &address)?;
-            format!("Added {}, with {} rices\n", new.name, count(&new)?)
+            format!("Added {}, with {}\n", new.name, count(&new)?)
         }
         PantryCommand::Remove { name } => {
             pantry::remove(paths, &name)?;
@@ -984,9 +985,9 @@ fn look_after(paths: &Paths, command: PantryCommand) -> Result<String, Error> {
             };
             let built = shelve::build(&dir, &out, &options)?;
             format!(
-                "Made {} with {} rices\n{}",
+                "Made {} with {}\n{}",
                 out.display(),
-                built.rices,
+                rices(built.rices),
                 list("Need a look", &built.trouble)
             )
         }

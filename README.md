@@ -26,6 +26,21 @@ donburi update quiet-forest            # a newer version, keeping your own chang
 donburi export quiet-forest            # a .rice file, after a search for private things
 ```
 
+## The pantry
+
+A pantry is a public git repository that lists rices. The rices stay in their authors' own
+repositories. There is no public one yet, so give Donburi the address of one:
+
+```sh
+donburi pantry add main <address>
+donburi search green dark              # or Pantry in the window
+donburi import sam/quiet-forest
+donburi update                         # which ones have a newer version
+donburi publish                        # check your own rice, and get its entry ready
+```
+
+See [how it works](docs/PANTRY.md). `pantry/` holds everything needed to start one.
+
 ## Sessions
 
 Each environment is its own desktop on the login screen. Your normal desktop is left alone.
@@ -94,6 +109,7 @@ The window's tests press its real buttons. If it looks broken on your graphics d
 - [Building a package](docs/AUTHORING.md)
 - [`donburi.toml` reference](docs/reference/manifest.md)
 - [Adapter reference](docs/reference/adapter.md)
+- [Pantry reference](docs/reference/pantry.md)
 
 The references and `schema/` are generated. After changing a format, run
 `UPDATE_DOCS=1 cargo test`.

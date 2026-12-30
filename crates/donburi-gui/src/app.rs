@@ -9,6 +9,8 @@ use std::{
 use donburi_core::{
     details::{self, Details},
     export::Draft,
+    manifest::ColorScheme,
+    pantry::Query,
     store::{Env, Error, Paths},
     switch::{Change, Desktop, Status},
     update::Update,
@@ -21,7 +23,7 @@ use iced::{
 };
 
 use crate::{
-    jobs::{Done, Found, Item, Job, Programs},
+    jobs::{Card, Done, Found, Item, Job, Programs, Shelf, cover},
     style,
 };
 
@@ -29,10 +31,14 @@ use crate::{
 pub const PAGE: &str = "page";
 pub const FIELD: &str = "field";
 
+/// Cards on the pantry page. More are found by searching.
+pub const CARDS: usize = 60;
+
 /// What fills the main part of the window.
 pub enum Page {
     /// The chosen environment, or a welcome if there are none.
     Home,
+    Pantry,
     Import,
     Review(Arc<Found>),
     Create,
@@ -153,6 +159,10 @@ pub struct App {
     pub keep_choices: bool,
     pub private_is_fine: bool,
     pub copied: Option<String>,
+    pub shelf: Option<Arc<Shelf>>,
+    pub query: Query,
+    /// The package that is looked at came from the pantry page, so going back leads there.
+    from_pantry: bool,
     dark: bool,
 }
 
@@ -169,6 +179,12 @@ pub enum Message {
     UndoUpdate,
     RemovePicture(String),
     Field(String),
+    /// What to search for in the pantry.
+    Words(String),
+    OnlyCompositor(Option<String>),
+    OnlyScheme(Option<ColorScheme>),
+    /// Fetch a rice from the pantry, by its address.
+    Look(String),
     /// Goes ahead with the page: fetch, import, make, write, switch or remove.
     Submit,
     Compositor(String),
@@ -190,6 +206,7 @@ pub enum Message {
 /// Which page to open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Go {
+    Pantry,
     Import,
     Create,
     Export,
@@ -243,6 +260,9 @@ impl App {
             keep_choices: false,
             private_is_fine: false,
             copied: None,
+            shelf: None,
+            query: Query::default(),
+            from_pantry: false,
             dark: false,
         }
     }
@@ -250,7 +270,11 @@ impl App {
     pub fn start(paths: Paths) -> (Self, Task<Message>) {
         let app = App::new(paths);
         let load = app.perform(Effect::Run(Box::new(Job::Load), Kind::Quiet));
-        (app, Task::batch([load, system::theme().map(Message::Mode)]))
+        let news = app.perform(Effect::Run(Box::new(Job::LookForNews), Kind::Quiet));
+        (
+            app,
+            Task::batch([load, news, system::theme().map(Message::Mode)]),
+        )
     }
 
     pub fn theme(&self) -> Theme {
@@ -282,7 +306,7 @@ impl App {
         // A new page is read from its top, and is ready to type in.
         let top = operation::snap_to(PAGE, scrollable::RelativeOffset::START);
         let focus = match self.page {
-            Page::Import | Page::Create | Page::Update => operation::focus(FIELD),
+            Page::Pantry | Page::Import | Page::Create | Page::Update => operation::focus(FIELD),
             _ => Task::none(),
         };
         Task::batch([tasks, top.chain(focus)])
@@ -365,6 +389,47 @@ impl App {
         self.draft = None;
         self.keep_choices = false;
         self.private_is_fine = false;
+        self.from_pantry = false;
+    }
+
+    /// Goes back one page, which is the start unless a rice from the pantry was looked at.
+    fn back(&mut self) {
+        let to_pantry = self.from_pantry && matches!(self.page, Page::Review(_));
+        self.home();
+        self.notice = None;
+        if to_pantry {
+            self.page = Page::Pantry;
+        }
+    }
+
+    /// The rices that match, best first.
+    pub fn cards(&self) -> Vec<&Card> {
+        let Some(shelf) = &self.shelf else {
+            return Vec::new();
+        };
+        let found = self.query.pick(shelf.cards.iter().map(|c| &c.found));
+        let by: BTreeMap<_, _> = shelf.cards.iter().map(|c| (c.found.address(), c)).collect();
+        found
+            .iter()
+            .filter_map(|f| by.get(&f.address()).copied())
+            .collect()
+    }
+
+    /// Gets the pictures of the cards that are shown and have none yet.
+    fn covers(&mut self) -> Vec<Effect> {
+        let new: Vec<_> = self
+            .cards()
+            .into_iter()
+            .take(CARDS)
+            .filter(|c| !self.pictures.contains_key(&cover(&c.found)))
+            .map(|c| c.found.clone())
+            .collect();
+        if new.is_empty() {
+            return Vec::new();
+        }
+        // So that they are not asked for twice.
+        self.pictures.extend(new.iter().map(|f| (cover(f), None)));
+        vec![Effect::Run(Box::new(Job::Covers(new)), Kind::Quiet)]
     }
 
     fn tell(&mut self, title: impl Into<String>, lines: Vec<String>) {
@@ -461,14 +526,12 @@ impl App {
             Message::Go(to) => return self.go(to),
             Message::Back => {
                 if self.busy.is_none() {
-                    self.home();
-                    self.notice = None;
+                    self.back();
                 }
             }
             Message::Escape => {
                 if self.busy.is_none() && !self.unsaved() {
-                    self.home();
-                    self.notice = None;
+                    self.back();
                 }
             }
             Message::Edit(field, text) => self.form.set(field, text),
@@ -499,6 +562,26 @@ impl App {
             Message::Field(text) => {
                 self.field = text;
                 self.choices.clear();
+            }
+            Message::Words(words) => {
+                self.query.words = words;
+                return self.covers();
+            }
+            Message::OnlyCompositor(id) => {
+                self.query.compositor = id;
+                return self.covers();
+            }
+            Message::OnlyScheme(scheme) => {
+                self.query.scheme = scheme;
+                return self.covers();
+            }
+            Message::Look(from) => {
+                self.from_pantry = true;
+                let job = Job::Fetch {
+                    from,
+                    compositor: None,
+                };
+                return self.ask("Getting the files", job);
             }
             Message::Submit => return self.submit(),
             Message::Compositor(id) => return self.fetch(Some(id)),
@@ -578,6 +661,17 @@ impl App {
         self.notice = None;
         self.copied = None;
         match (to, self.env()) {
+            (Go::Pantry, _) => {
+                self.page = Page::Pantry;
+                // What is known already is shown while the newest is fetched.
+                let mut out = Vec::new();
+                if self.shelf.is_none() {
+                    let job = Job::Shelf { fetch: false };
+                    out.push(Effect::Run(Box::new(job), Kind::Quiet));
+                }
+                out.extend(self.ask("Looking in the pantry", Job::Shelf { fetch: true }));
+                return out;
+            }
             (Go::Import, _) => self.page = Page::Import,
             (Go::Create, _) => self.page = Page::Create,
             (Go::Off, _) => return self.ask("Looking", Job::Plan(Desktop::Original)),
@@ -619,6 +713,13 @@ impl App {
     fn submit(&mut self) -> Vec<Effect> {
         match &self.page {
             Page::Import | Page::Create => self.fetch(None),
+            Page::Pantry => {
+                let address = self.full(self.field.trim());
+                if address.is_empty() {
+                    return Vec::new();
+                }
+                self.ask("Looking in the pantry", Job::AddPantry(address))
+            }
             Page::Review(found) => {
                 let job = Job::Import(found.clone());
                 self.ask("Importing", job)
@@ -730,6 +831,26 @@ impl App {
                 self.chosen = id.clone();
                 self.match_pictures();
                 self.choose(id)
+            }
+            Done::Looked => reload(),
+            Done::Shelf(shelf) => {
+                if !shelf.problems.is_empty() {
+                    self.notice = Some(Notice {
+                        bad: true,
+                        title: "This list may be out of date".into(),
+                        lines: shelf.problems.clone(),
+                    });
+                }
+                self.field.clear();
+                self.shelf = Some(shelf);
+                let mut out = self.covers();
+                // There may be news about what the user has.
+                out.extend(reload());
+                out
+            }
+            Done::Covers(all) => {
+                self.pictures.extend(all);
+                Vec::new()
             }
             Done::Picture(id, file, handle) => {
                 self.pictures.insert((id, file), handle);

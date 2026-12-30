@@ -3,7 +3,9 @@
 use donburi_core::{
     activation::{SelfStarter, State},
     details::LICENSES,
+    manifest::ColorScheme,
     packages::Need,
+    pantry::News,
     switch::{Change, Desktop},
     update::{self, Update},
 };
@@ -16,9 +18,9 @@ use iced::{
 };
 
 use crate::{
-    app::{App, Browse, FIELD, Field, Go, Message, Notice, PAGE, Page},
+    app::{App, Browse, CARDS, FIELD, Field, Go, Message, Notice, PAGE, Page},
     art::Desk,
-    jobs::{Found, Item, Part},
+    jobs::{Card, Found, Item, Part, cover},
     style::{self, GAP},
 };
 
@@ -126,6 +128,7 @@ impl App {
                 Some(item) => self.details(item),
                 None => self.welcome(),
             },
+            Page::Pantry => self.pantry(),
             Page::Import => self.import(),
             Page::Review(found) => self.review(found),
             Page::Create => self.create(),
@@ -178,7 +181,12 @@ impl App {
             };
             // Many people call theirs "Dotfiles", so the author is shown too.
             let author = id.split('/').next().unwrap_or_default();
-            let state = if state.is_empty() {
+            let state = if state.is_empty() && item.news.is_some() {
+                match item.news {
+                    Some(News::Harmful(_)) => "Reported as harmful".into(),
+                    _ => "Newer version available".into(),
+                }
+            } else if state.is_empty() {
                 format!("{}, {author}", item.compositor)
             } else {
                 state.to_owned()
@@ -219,6 +227,11 @@ impl App {
                     self.free(Message::Go(Go::Off)),
                 )
             }),
+            wide(
+                "Pantry",
+                style::plain_button,
+                self.free(Message::Go(Go::Pantry))
+            ),
             wide(
                 "Import",
                 style::plain_button,
@@ -317,12 +330,17 @@ impl App {
         column![
             title("No environments yet"),
             body(
-                "Import someone's package or dotfiles, or make a copy of the desktop you use now. Your own files stay where they are."
+                "Choose a rice from the pantry, import someone's package or dotfiles, or make a copy of the desktop you use now. Your own files stay where they are."
             ),
             row![
                 press(
-                    "Import",
+                    "Open the pantry",
                     style::main_button,
+                    self.free(Message::Go(Go::Pantry))
+                ),
+                press(
+                    "Import",
+                    style::plain_button,
                     self.free(Message::Go(Go::Import))
                 ),
                 press(
@@ -386,6 +404,7 @@ impl App {
                 body(&*p.summary)
             ]
             .spacing(6),
+            self.news(item),
             self.preview(item),
             actions,
             self.parts(item),
@@ -399,6 +418,147 @@ impl App {
             .spacing(6),
         ]
         .spacing(24)
+        .into()
+    }
+
+    fn news<'a>(&'a self, item: &'a Item) -> Option<View<'a>> {
+        let news = item.news.as_ref()?;
+        let harmful = matches!(news, News::Harmful(_));
+        let see = (!harmful).then(|| {
+            press(
+                "Update to it",
+                style::main_button,
+                self.free(Message::Go(Go::Update)),
+            )
+        });
+        Some(
+            container(
+                row![container(body(news.sentence())).width(Fill), see]
+                    .spacing(GAP)
+                    .align_y(Center),
+            )
+            .padding(14)
+            .style(style::notice(harmful))
+            .into(),
+        )
+    }
+
+    /// Rices to choose from.
+    fn pantry(&self) -> View<'_> {
+        let about = body(
+            "Rices that people share, free to use. Somebody looked at each version before it was listed, but nobody can promise that it is safe.",
+        );
+        let Some(shelf) = &self.shelf else {
+            return column![title("Pantry"), about].spacing(16).into();
+        };
+        if shelf.pantries == 0 {
+            return column![
+                title("Pantry"),
+                body("There is no public pantry yet. If you know of one, give its git address."),
+                self.input("https://example.com/them/pantry"),
+                self.answers(
+                    "Look in it",
+                    style::main_button,
+                    !self.field.trim().is_empty()
+                ),
+            ]
+            .spacing(16)
+            .into();
+        }
+        let search = text_input("Search by name, tag or program", &self.query.words)
+            .id(FIELD)
+            .on_input(Message::Words)
+            .size(15)
+            .padding(10);
+        let choice = |words, on: bool, message| {
+            let look = if on {
+                style::main_button
+            } else {
+                style::plain_button
+            };
+            press(words, look, Some(message))
+        };
+        // Pressing the one that is on lets everything through again.
+        let compositors = shelf.compositors.iter().map(|(id, name)| {
+            let on = self.query.compositor.as_ref() == Some(id);
+            let to = (!on).then(|| id.clone());
+            choice(name, on, Message::OnlyCompositor(to))
+        });
+        let schemes = [("Dark", ColorScheme::Dark), ("Light", ColorScheme::Light)]
+            .into_iter()
+            .map(|(name, scheme)| {
+                let on = self.query.scheme == Some(scheme);
+                choice(name, on, Message::OnlyScheme((!on).then_some(scheme)))
+            });
+        let cards = self.cards();
+        let more = cards.len().saturating_sub(CARDS);
+        let shown = cards.iter().take(CARDS).map(|c| self.card(c));
+        column![
+            title("Pantry"),
+            about,
+            search,
+            row(compositors.chain(schemes)).spacing(8).wrap(),
+            cards.is_empty().then(|| body("Nothing matches.")),
+            row(shown).spacing(16).wrap().vertical_spacing(16),
+            (more > 0).then(|| small(format!("and {more} more. Search to find them."))),
+        ]
+        .spacing(16)
+        .into()
+    }
+
+    fn card<'a>(&'a self, card: &'a Card) -> View<'a> {
+        const WIDTH: f32 = 229.0;
+        const HEIGHT: f32 = 128.0;
+        let r = &card.found.rice;
+        let (id, commit) = cover(&card.found);
+        let shown: View<'_> = match self.picture(&id, &commit) {
+            Some(handle) => image(handle)
+                .width(Fill)
+                .height(HEIGHT)
+                .content_fit(iced::ContentFit::Cover)
+                .into(),
+            None => canvas(Desk::listed(r, &card.roles))
+                .width(Fill)
+                .height(HEIGHT)
+                .into(),
+        };
+        let author = r.id.split('/').next().unwrap_or_default();
+        let have = self.items.iter().any(|i| i.env.id() == r.id);
+        let action = if have {
+            press(
+                "You have it",
+                style::plain_button,
+                self.free(Message::Choose(r.id.clone())),
+            )
+        } else {
+            press(
+                "Look inside",
+                style::plain_button,
+                self.free(Message::Look(id)).filter(|_| !r.unavailable),
+            )
+        };
+        let gone = r.unavailable.then(|| {
+            text("Its repository cannot be reached now")
+                .size(13)
+                .style(style::bad)
+        });
+        container(
+            column![
+                shown,
+                text(clean(&r.name)).size(15).font(bold()),
+                small(format!(
+                    "{}  ·  {}  ·  {author}",
+                    card.compositor, r.version
+                )),
+                small(&*r.summary),
+                gone,
+                action,
+            ]
+            .spacing(6),
+        )
+        .padding(12)
+        .width(WIDTH)
+        .style(style::panel)
         .into()
     }
 
@@ -834,7 +994,7 @@ impl App {
         column![
             title("Update"),
             body("Get a newer version from where it came from. Your own changes are kept."),
-            self.input("A .rice file, a folder or a git address"),
+            self.input("A rice in the pantry, a .rice file, a folder or a git address"),
             row![
                 press(
                     "Choose a file",

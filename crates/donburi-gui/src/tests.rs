@@ -406,3 +406,97 @@ fn pictures_are_shown_and_broken_ones_are_not() {
         assert_eq!(gui.app.pictures.values().last().unwrap().is_some(), good);
     }
 }
+
+/// A pantry in a folder, with two rices in it. Only the first can be fetched.
+fn pantry(gui: &Gui) -> String {
+    let git = |dir: &Path, args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}");
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    };
+    let save = |dir: &Path| {
+        git(dir, &["init", "-q", "-b", "published"]);
+        git(dir, &["add", "-A"]);
+        git(dir, &["commit", "-q", "-m", "x"]);
+        git(dir, &["rev-parse", "HEAD"])
+    };
+    gui.write("rice/donburi.toml", "format = 1\n[package]\nid = \"sam/moss\"\nname = \"Moss\"\nversion = \"1.0.0\"\nsummary = \"Soft.\"\nauthors = [\"sam\"]\n[environment]\ncompositor = \"sway\"\nfiles = [{ source = \"sway\", target = \"{config}/sway\" }]\n");
+    gui.write("rice/sway/config", "x\n");
+    let commit = save(&gui.home.join("rice"));
+    let rice = |id: &str, name: &str, compositor: &str, commit: &str, version: &str| {
+        format!(
+            "{{\"id\": \"{id}\", \"name\": \"{name}\", \"version\": \"{version}\", \"summary\": \"Words.\", \"authors\": [\"sam\"], \"license\": \"MIT\", \"compositor\": \"{compositor}\", \"repository\": \"file://{}\", \"commit\": \"{commit}\", \"picture\": \"p.jpg\"}}",
+            gui.home.join("rice").display()
+        )
+    };
+    let list = |version: &str, commit: &str| {
+        format!(
+            "{{\"format\": 1, \"rices\": [{}, {}]}}",
+            rice("sam/moss", "Moss", "sway", commit, version),
+            rice("sam/dune", "Dune", "niri", &"0".repeat(40), "1.0.0")
+        )
+    };
+    gui.write("pantry/catalog.json", &list("1.0.0", &commit));
+    image::RgbImage::new(64, 40)
+        .save(gui.home.join("pantry/p.jpg"))
+        .unwrap();
+    save(&gui.home.join("pantry"));
+    // For later: a newer version.
+    gui.write("newer.json", &list("2.0.0", &"1".repeat(40)));
+    gui.home.join("pantry").display().to_string()
+}
+
+#[test]
+fn a_rice_is_found_in_the_pantry_and_imported() {
+    let mut gui = Gui::new();
+    let address = pantry(&gui);
+    gui.click("Open the pantry");
+    assert!(gui.sees("There is no public pantry yet. If you know of one, give its git address."));
+    gui.send(Message::Field("/nowhere".into()));
+    gui.click("Look in it");
+    assert!(gui.app.notice.as_ref().is_some_and(|n| n.bad));
+    gui.send(Message::Field(address));
+    gui.click("Look in it");
+    assert!(gui.sees("Moss") && gui.sees("Dune"));
+    assert!(gui.app.pictures.values().all(Option::is_some));
+    gui.click("niri");
+    assert!(gui.sees("Dune") && !gui.sees("Moss"));
+    // Its commit does not exist. The page stays, with the reason.
+    gui.click("Look inside");
+    assert!(gui.app.notice.as_ref().is_some_and(|n| n.bad) && gui.sees("Dune"));
+    gui.click("niri");
+    gui.send(Message::Words("mos".into()));
+    assert!(gui.sees("Moss") && !gui.sees("Dune"));
+    gui.click("Look inside");
+    gui.click("Cancel");
+    assert!(matches!(gui.app.page, Page::Pantry), "back to the list");
+    gui.click("Look inside");
+    gui.click("Add it");
+    assert_eq!(gui.app.items.len(), 1);
+    gui.click("Pantry");
+    gui.click("You have it");
+    assert!(matches!(gui.app.page, Page::Home) && !gui.sees("Update to it"));
+
+    // A newer version is announced.
+    let newer = fs::read(gui.home.join("newer.json")).unwrap();
+    fs::write(gui.home.join("pantry/catalog.json"), newer).unwrap();
+    let git = |args: &[&str]| {
+        let dir = gui.home.join("pantry");
+        let mut git = std::process::Command::new("git");
+        git.args(["-c", "user.name=t", "-c", "user.email=t@example.com"]);
+        git.args(["-c", "commit.gpgsign=false"]).args(args);
+        assert!(git.current_dir(dir).status().unwrap().success());
+    };
+    git(&["commit", "-qam", "x"]);
+    donburi_core::pantry::refresh(&gui.app.paths, std::time::Duration::ZERO).unwrap();
+    gui.send(Message::Focused);
+    assert!(gui.sees("Version 2.0.0 is available") && gui.sees("Newer version available"));
+    gui.click("Update to it");
+    assert_eq!(gui.app.field, "main:sam/moss");
+}

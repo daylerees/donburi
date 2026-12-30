@@ -1,16 +1,25 @@
 //! Work that reads or changes files. It runs away from the window, so the window never freezes.
 
-use std::{collections::BTreeSet, path::PathBuf, process::Command, sync::Arc};
+use std::{
+    collections::BTreeSet,
+    fs::File,
+    io::{BufRead, BufReader, Cursor, Seek},
+    path::PathBuf,
+    process::Command,
+    sync::Arc,
+    time::Duration,
+};
 
 use donburi_core::{
     activation::{self, SelfStarter},
-    check,
+    adapter, check,
     common::{Role, Start},
     convert::{self, Options},
     details::{self, Details},
     export::{self, Draft},
     manifest::Manifest,
     packages::{self, Needs},
+    pantry::{self, News},
     photo,
     privacy::Identity,
     session,
@@ -44,6 +53,40 @@ pub struct Item {
     pub parts: Vec<Part>,
     /// What a public listing would still need.
     pub missing: Vec<String>,
+    /// A newer version, or a warning, from a pantry.
+    pub news: Option<News>,
+}
+
+/// A rice in a pantry.
+#[derive(Debug, Clone)]
+pub struct Card {
+    pub found: pantry::Found,
+    /// The compositor's name.
+    pub compositor: String,
+    /// The jobs its programs do, for the drawing.
+    pub roles: Vec<Role>,
+}
+
+/// Every rice in the pantries.
+#[derive(Debug)]
+pub struct Shelf {
+    /// How many pantries there are to look in.
+    pub pantries: usize,
+    pub cards: Vec<Card>,
+    /// Compositors by id and name, to choose from.
+    pub compositors: Vec<(String, String)>,
+    /// Pantries that could not be fetched.
+    pub problems: Vec<String>,
+}
+
+/// Lists younger than this are not fetched again when the pantry is opened.
+const FRESH: Duration = Duration::from_secs(6 * 60 * 60);
+/// How often to look for newer versions of what the user has.
+const DAILY: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// The name of a small picture: a new commit may have another one.
+pub fn cover(found: &pantry::Found) -> (String, String) {
+    (found.address(), found.rice.entry.commit.clone())
 }
 
 /// Something found in a folder, `.rice` file or repository, and not imported yet.
@@ -65,6 +108,15 @@ pub struct Programs {
 #[derive(Clone)]
 pub enum Job {
     Load,
+    /// Looks for news about what the user has, at most once a day. Says nothing if it fails.
+    LookForNews,
+    /// Reads the pantries, after fetching those that are old if asked.
+    Shelf {
+        fetch: bool,
+    },
+    AddPantry(String),
+    /// Reads the small pictures of these.
+    Covers(Vec<pantry::Found>),
     Picture(Env, String),
     Programs(Env),
     Fetch {
@@ -125,6 +177,9 @@ pub enum Job {
 #[derive(Clone)]
 pub enum Done {
     Loaded(Vec<Item>, Status),
+    Looked,
+    Shelf(Arc<Shelf>),
+    Covers(Vec<((String, String), Option<Handle>)>),
     /// Environment, file, and the picture if it can be shown.
     Picture(String, String, Option<Handle>),
     /// Nothing if this distribution is not known.
@@ -157,9 +212,34 @@ impl Job {
         let store = Store::new(paths.clone());
         Ok(match self {
             Job::Load => {
-                let items = store.list()?.into_iter().map(item).collect();
-                Done::Loaded(items, switch::status(paths)?)
+                let envs = store.list()?;
+                // A damaged pantry must not hide what the user has.
+                let mut news = pantry::news(paths, &envs).unwrap_or_default();
+                let items = envs.into_iter().map(|env| {
+                    let news = news.remove(env.id());
+                    item(env, news)
+                });
+                Done::Loaded(items.collect(), switch::status(paths)?)
             }
+            Job::LookForNews => {
+                if store.list()?.iter().any(|env| env.commit.is_some()) {
+                    let _ = pantry::refresh(paths, DAILY);
+                }
+                Done::Looked
+            }
+            Job::Shelf { fetch } => Done::Shelf(Arc::new(shelf(paths, fetch)?)),
+            Job::AddPantry(address) => {
+                pantry::add(paths, "main", &address)?;
+                Done::Shelf(Arc::new(shelf(paths, false)?))
+            }
+            Job::Covers(all) => Done::Covers(
+                all.iter()
+                    .map(|f| {
+                        let data = f.pantry.picture(paths, &f.rice);
+                        (cover(f), data.and_then(|d| small(Cursor::new(d))))
+                    })
+                    .collect(),
+            ),
             Job::Picture(env, file) => {
                 let shown = picture(&env, &file);
                 Done::Picture(env.id().into(), file, shown)
@@ -314,7 +394,43 @@ fn cli() -> Result<PathBuf, Error> {
         })
 }
 
-fn item(env: Env) -> Item {
+fn shelf(paths: &Paths, fetch: bool) -> Result<Shelf, Error> {
+    let problems = if fetch {
+        pantry::refresh(paths, FRESH)?
+    } else {
+        Vec::new()
+    };
+    let known = adapter::built_in();
+    let name = |id: &String| {
+        known
+            .get(id)
+            .map_or_else(|| id.clone(), |a| a.tool.name.clone())
+    };
+    let all = pantry::all(paths)?;
+    let compositors = pantry::compositors(&all);
+    let cards = all.into_iter().map(|found| Card {
+        compositor: name(&found.rice.compositor),
+        roles: found
+            .rice
+            .programs
+            .iter()
+            .filter_map(|p| known.get(p))
+            .flat_map(|a| a.tool.provides.clone())
+            .collect(),
+        found,
+    });
+    Ok(Shelf {
+        pantries: pantry::pantries(paths)?.len(),
+        cards: cards.collect(),
+        compositors: compositors
+            .into_iter()
+            .map(|id| (id.clone(), name(&id)))
+            .collect(),
+        problems,
+    })
+}
+
+fn item(env: Env, news: Option<News>) -> Item {
     let adapters = check::adapters(&env.dir.join("package"));
     let parts = env
         .manifest
@@ -358,6 +474,7 @@ fn item(env: Env) -> Item {
         .map_or_else(|| id.clone(), |a| a.tool.name.clone());
     Item {
         missing: details::missing(&env),
+        news,
         env,
         compositor,
         parts,
@@ -371,10 +488,11 @@ fn picture(env: &Env, file: &str) -> Option<Handle> {
     if !file.starts_with(&package) {
         return None;
     }
-    let mut reader = image::ImageReader::open(file)
-        .ok()?
-        .with_guessed_format()
-        .ok()?;
+    small(BufReader::new(File::open(file).ok()?))
+}
+
+fn small(data: impl BufRead + Seek) -> Option<Handle> {
+    let mut reader = image::ImageReader::new(data).with_guessed_format().ok()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(MAX_SIDE);
     limits.max_image_height = Some(MAX_SIDE);

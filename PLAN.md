@@ -22,7 +22,7 @@ library sits under a CLI and an iced GUI.
   install scripts. Block paths that lead outside the package.
 - **Computer-specific settings stay local** and are never exported. Export ends with a review.
 - **Documentation comes from the code** that reads the files, so it stays correct for people and LLMs.
-- **Ready for a marketplace.** Permanent ids, versions, licences and credits from format 1.
+- **Ready for the pantry.** Permanent ids, versions, licences and credits from format 1.
 
 ## Order of work
 
@@ -46,7 +46,7 @@ library sits under a CLI and an iced GUI.
    - [x] Privacy search and review before export, review before import
    - [x] Install commands per distribution
    - [x] Updating an imported package while keeping the user's edits, with undo
-   - [ ] Saying by itself when there is a newer version
+   - [x] Saying by itself when there is a newer version in the pantry
    - [x] Containers that check package names on seven distributions
    - [ ] The same for Gentoo, Nix and the AUR
 4. **More sessions**: Umbriel, i3 on a real X server
@@ -59,7 +59,11 @@ library sits under a CLI and an iced GUI.
    - [ ] Packages for distributions
 6. **More adapters**, mainly compositors, then window managers built from source
 7. **Full desktops** (Plasma, GNOME, COSMIC, Xfce), system-wide parts, Nix
-8. **Marketplace**: an index of rices in their own repositories. See [the plan](docs/MARKETPLACE.md)
+8. **Pantry**: a list of rices that stay in their own repositories. See [how it works](docs/PANTRY.md)
+   - [x] Entries, checks for reviewers, the published list, search, import by name
+   - [x] Browsing in the window, news about newer versions and harmful rices
+   - [x] `donburi publish`, and a pantry ready to be put online in `pantry/`
+   - [ ] Making it public, with first rices
 
 ## Known hard parts
 
