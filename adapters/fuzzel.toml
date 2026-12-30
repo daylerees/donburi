@@ -1,0 +1,37 @@
+format = 1
+
+[tool]
+id = "fuzzel"
+name = "fuzzel"
+summary = "App launcher and menu for Wayland."
+homepage = "https://codeberg.org/dnkl/fuzzel"
+kind = "component"
+provides = ["launcher"]
+default-start = "on-demand"
+notes = [
+  "Colours are eight hex digits with transparency last and no #, for example 1b211dff.",
+  "It opens when run, so bind a key to fuzzel in the compositor's config.",
+]
+
+[detect]
+binaries = ["fuzzel"]
+version = ["fuzzel", "--version"]
+
+[[config]]
+file = "{config}/fuzzel/fuzzel.ini"
+language = "ini"
+include = "include={path}"
+
+[commands]
+start = ["fuzzel"]
+check = ["fuzzel", "--check-config", "--config", "{config-file}"]
+
+[packages]
+arch = ["fuzzel"]
+debian = ["fuzzel"]
+ubuntu = ["fuzzel"]
+fedora = ["fuzzel"]
+opensuse = ["fuzzel"]
+void = ["fuzzel"]
+nix = ["fuzzel"]
+alpine = ["fuzzel"]

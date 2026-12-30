@@ -1,0 +1,42 @@
+format = 1
+
+[tool]
+id = "i3"
+name = "i3"
+summary = "Tiling window manager for X11."
+homepage = "https://i3wm.org"
+kind = "compositor"
+notes = [
+  "X11 only. Wayland programs such as Waybar, mako and fuzzel do not work with it.",
+  "i3 draws its own bar if the config has a bar block. Leave it out when using another bar.",
+]
+
+[detect]
+binaries = ["i3"]
+version = ["i3", "--version"]
+
+[session]
+display = "x11"
+command = ["i3"]
+desktop-name = "i3"
+
+[[config]]
+file = "{config}/i3/config"
+language = "i3"
+include = "include {path}"
+include-versions = ">=4.20"
+
+[commands]
+reload = ["i3-msg", "reload"]
+check = ["i3", "-C", "-c", "{config-file}"]
+
+[packages]
+arch = ["i3-wm"]
+debian = ["i3-wm"]
+ubuntu = ["i3-wm"]
+fedora = ["i3"]
+opensuse = ["i3"]
+void = ["i3"]
+gentoo = ["x11-wm/i3"]
+nix = ["i3"]
+alpine = ["i3wm"]

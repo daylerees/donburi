@@ -1,0 +1,601 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Manifest",
+  "description": "`donburi.toml` sits at the top of every package and describes one complete desktop: what it\nis, which programs it uses, which of them start, and where its files go.\n\nOnly what is listed here is installed, linked or started. Unknown keys are errors.",
+  "type": "object",
+  "properties": {
+    "format": {
+      "description": "Version of this file format. Always `1` for now.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "package": {
+      "description": "Who made the package, what it is called and how it is listed.",
+      "$ref": "#/$defs/Package"
+    },
+    "environment": {
+      "description": "The compositor or window manager, its files and the session's variables.",
+      "$ref": "#/$defs/Environment"
+    },
+    "components": {
+      "description": "Every other program the desktop uses, one `[components.<name>]` table each. `<name>` is\nthe adapter's id (`waybar`) unless `adapter` says otherwise. List only what is needed:\na program that is not listed is never started.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/Component"
+      },
+      "default": {}
+    },
+    "files": {
+      "description": "Files that belong to no single component, such as wallpapers and helper scripts.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/FileMap"
+      },
+      "default": []
+    },
+    "appearance": {
+      "description": "Theme, font, icon and cursor choices that Donburi applies to GTK and Qt apps.",
+      "$ref": "#/$defs/Appearance",
+      "default": {
+        "color-scheme": null,
+        "gtk-theme": null,
+        "icon-theme": null,
+        "cursor-theme": null,
+        "cursor-size": null,
+        "font": null,
+        "monospace-font": null,
+        "palette": {}
+      }
+    },
+    "packages": {
+      "description": "Extra packages no component brings in, such as fonts and icon themes. `<name>` is a label\nshown to the user, for example `[packages.inter-font]`.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/Requirement"
+      },
+      "default": {}
+    },
+    "local": {
+      "description": "Settings that differ per computer, one `[local.<name>]` table each. Each is a small config\nfile kept outside the package and never exported. Use it for monitors, keyboard layout,\nlocation and API keys.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/Local"
+      },
+      "default": {}
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "package",
+    "environment"
+  ],
+  "$defs": {
+    "Package": {
+      "description": "`[package]`: identity and listing details.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Permanent unique name, written `author/package`. Lowercase letters, digits and single\nhyphens only. Never change it after sharing: updates are matched by it.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Name shown to people, for example `Quiet Forest`.",
+          "type": "string"
+        },
+        "version": {
+          "description": "Version of this package as `major.minor.patch`, for example `1.2.0`. Raise it for every release.",
+          "type": "string"
+        },
+        "summary": {
+          "description": "One plain sentence describing the desktop, at most 120 characters.",
+          "type": "string"
+        },
+        "description": {
+          "description": "Path to a Markdown file with a longer description, for example `README.md`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "authors": {
+          "description": "Public names or handles of the authors. Do not use a real name or email unless its owner\nwants it public.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "license": {
+          "description": "SPDX licence of the package's own files, for example `MIT`. Needed to publish.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "homepage": {
+          "description": "Web page about the package.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "repository": {
+          "description": "Address of the package's source repository.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tags": {
+          "description": "Lowercase words for searching, for example `[\"minimal\", \"dark\", \"green\"]`. Do not repeat\nthe compositor or components: Donburi adds those.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "based-on": {
+          "description": "The package this one was adapted from, as `author/package@version`. Keeps credit intact.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "previews": {
+          "description": "Screenshots, best one first. At least one is needed to publish.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Preview"
+          },
+          "default": []
+        },
+        "assets": {
+          "description": "Licence and credit for files by other people: wallpapers, fonts, icons, sounds.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Asset"
+          },
+          "default": []
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "version",
+        "summary",
+        "authors"
+      ]
+    },
+    "Preview": {
+      "description": "`[[package.previews]]`: one screenshot.",
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "Image path inside the package. PNG, JPEG or WebP. Check it shows nothing private.",
+          "type": "string"
+        },
+        "alt": {
+          "description": "What the picture shows, for people who cannot see it.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "file",
+        "alt"
+      ]
+    },
+    "Asset": {
+      "description": "`[[package.assets]]`: licence and credit for one file or folder.",
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "File or folder path inside the package.",
+          "type": "string"
+        },
+        "license": {
+          "description": "SPDX licence, for example `CC-BY-4.0`.",
+          "type": "string"
+        },
+        "credit": {
+          "description": "Who made it.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Where it came from.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "file",
+        "license",
+        "credit"
+      ]
+    },
+    "Environment": {
+      "description": "`[environment]`: the session itself.",
+      "type": "object",
+      "properties": {
+        "compositor": {
+          "description": "Adapter id of the compositor or window manager, for example `niri`. Exactly one. Do not\nrepeat it under `components`.",
+          "type": "string"
+        },
+        "versions": {
+          "description": "Compositor versions this package works with. Give it when you use recent features.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Versions"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "files": {
+          "description": "The compositor's config files.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FileMap"
+          },
+          "default": []
+        },
+        "variables": {
+          "description": "Environment variables for the whole session, for example `{ QT_QPA_PLATFORM = \"wayland\" }`.\nNever put secrets here.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "compositor"
+      ]
+    },
+    "Versions": {
+      "description": "A range of tool versions: one or more comparisons separated by commas, all of which must\nhold. Operators are `>=`, `>`, `<=`, `<` and `=`. Example: `\">=0.55, <0.57\"`.\n\nVersions are compared number by number, so `26.04` and `0.57.2` both work.",
+      "type": "string"
+    },
+    "FileMap": {
+      "description": "One file or folder from the package and where it goes in the user's home.",
+      "type": "object",
+      "properties": {
+        "source": {
+          "description": "Path inside the package, by convention under `files/`. A folder brings everything in it.",
+          "type": "string"
+        },
+        "target": {
+          "description": "Where it goes. Starts with `{config}` (usually `~/.config`), `{data}` (usually\n`~/.local/share`) or `{home}`, for example `{config}/waybar`. No other braces, `~` or\n`..`. Claim the narrowest path you need, because it replaces what is there.",
+          "type": "string"
+        },
+        "template": {
+          "description": "Set to `true` when the files contain `@DONBURI_...@` placeholders, which Donburi then\nfills in on each computer:\n\n- `@DONBURI_HOME@`: the user's home folder\n- `@DONBURI_CONFIG@`: the user's config folder\n- `@DONBURI_DATA@`: the user's data folder\n- `@DONBURI_LOCAL@`: the folder holding this package's `[local]` files",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "target"
+      ]
+    },
+    "Component": {
+      "description": "`[components.<name>]`: one program and how it is used.",
+      "type": "object",
+      "properties": {
+        "adapter": {
+          "description": "Adapter id, when it differs from the table name. Lets one program be used twice, for\nexample `[components.top-bar]` and `[components.side-bar]` with `adapter = \"waybar\"`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "enabled": {
+          "description": "Whether it is part of the desktop by default. `false` makes it an optional extra: it is\nnot installed, linked or started until the user turns it on.",
+          "type": "boolean",
+          "default": true
+        },
+        "start": {
+          "description": "How it starts. Defaults to the adapter's `default-start`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Start"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "provides": {
+          "description": "The jobs it does here. Defaults to the adapter's `provides`. Set it for shells such as\nQuickshell, whose jobs depend on their config: Donburi uses this to spot two programs\ndoing the same job.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/Role"
+          }
+        },
+        "config": {
+          "description": "Name of the config to use, for programs that hold several. For Quickshell this is the\nfolder name in `{config}/quickshell/`. It replaces `{name}` in the adapter's commands.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "versions": {
+          "description": "Versions of the program this package works with.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Versions"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "command": {
+          "description": "Start command to use instead of the adapter's, as a list of arguments. No shell is\ninvolved, so pipes, `~` and `$VARIABLES` do not work.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "files": {
+          "description": "The program's config files.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FileMap"
+          },
+          "default": []
+        }
+      },
+      "additionalProperties": false
+    },
+    "Start": {
+      "description": "How a component gets started.",
+      "oneOf": [
+        {
+          "description": "Donburi starts it with the environment and stops it when switching away. Do not also\nstart it from the compositor's config, or it will run twice.",
+          "type": "string",
+          "const": "session"
+        },
+        {
+          "description": "Nothing starts it in advance. It runs when used, for example from a keybind.",
+          "type": "string",
+          "const": "on-demand"
+        },
+        {
+          "description": "The compositor's own config starts it (Hyprland `exec-once`, niri `spawn-at-startup`,\nSway `exec`). Donburi cannot turn these off by itself, so prefer `session`.",
+          "type": "string",
+          "const": "compositor"
+        }
+      ]
+    },
+    "Role": {
+      "description": "A job that a component does on the desktop.",
+      "oneOf": [
+        {
+          "description": "Shows a status bar or panel. An environment may have several.",
+          "type": "string",
+          "const": "bar"
+        },
+        {
+          "description": "Shows a dock of apps. An environment may have several.",
+          "type": "string",
+          "const": "dock"
+        },
+        {
+          "description": "Finds and opens apps. One per environment.",
+          "type": "string",
+          "const": "launcher"
+        },
+        {
+          "description": "Receives and shows notifications. One per environment: D-Bus lets only one program do this.",
+          "type": "string",
+          "const": "notifications"
+        },
+        {
+          "description": "Locks the screen. One per environment.",
+          "type": "string",
+          "const": "lock"
+        },
+        {
+          "description": "Runs actions after a period without input. One per environment.",
+          "type": "string",
+          "const": "idle"
+        },
+        {
+          "description": "Draws the wallpaper. One per environment.",
+          "type": "string",
+          "const": "wallpaper"
+        },
+        {
+          "description": "Shows volume and brightness changes on screen. One per environment.",
+          "type": "string",
+          "const": "osd"
+        },
+        {
+          "description": "Keeps clipboard history. One per environment.",
+          "type": "string",
+          "const": "clipboard"
+        },
+        {
+          "description": "Asks for a password when an app needs admin rights. One per environment.",
+          "type": "string",
+          "const": "polkit-agent"
+        },
+        {
+          "description": "Warms the screen colours at night. One per environment.",
+          "type": "string",
+          "const": "night-light"
+        },
+        {
+          "description": "Generates colours for other programs, usually from the wallpaper. One per environment.",
+          "type": "string",
+          "const": "colors"
+        },
+        {
+          "description": "A terminal emulator. An environment may have several.",
+          "type": "string",
+          "const": "terminal"
+        },
+        {
+          "description": "Desktop widgets that fit no other role. An environment may have several.",
+          "type": "string",
+          "const": "widgets"
+        }
+      ]
+    },
+    "Appearance": {
+      "description": "`[appearance]`: look of GTK and Qt apps. Leave out anything the package does not decide.",
+      "type": "object",
+      "properties": {
+        "color-scheme": {
+          "description": "Whether apps should be light or dark.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ColorScheme"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "gtk-theme": {
+          "description": "GTK theme name, as its folder is called.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "icon-theme": {
+          "description": "Icon theme name, as its folder is called.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cursor-theme": {
+          "description": "Cursor theme name, as its folder is called.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cursor-size": {
+          "description": "Cursor size in pixels, commonly `24`.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "font": {
+          "description": "Interface font and size, for example `Inter 11`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "monospace-font": {
+          "description": "Fixed-width font and size, for example `JetBrains Mono 11`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "palette": {
+          "description": "The desktop's main colours as `#rrggbb`, by name, for example\n`{ background = \"#1b211d\", accent = \"#8fb996\" }`. Used for listings and swatches only:\nit does not change any config file.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        }
+      },
+      "additionalProperties": false
+    },
+    "ColorScheme": {
+      "description": "Light or dark.",
+      "oneOf": [
+        {
+          "description": "Dark apps.",
+          "type": "string",
+          "const": "dark"
+        },
+        {
+          "description": "Light apps.",
+          "type": "string",
+          "const": "light"
+        }
+      ]
+    },
+    "Requirement": {
+      "description": "`[packages.<name>]`: something to install that has no adapter.",
+      "type": "object",
+      "properties": {
+        "reason": {
+          "description": "Why the desktop needs it, shown before anything is installed.",
+          "type": "string"
+        },
+        "optional": {
+          "description": "`true` if the desktop works without it.",
+          "type": "boolean",
+          "default": false
+        },
+        "names": {
+          "description": "Package names per distribution.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "reason",
+        "names"
+      ]
+    },
+    "Local": {
+      "description": "`[local.<name>]`: one file of settings that belong to the computer, not the package.\n\nInclude it from your config as `@DONBURI_LOCAL@/<file>`, in a file map with `template = true`.",
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "File name, for example `monitors.kdl`. No folders.",
+          "type": "string"
+        },
+        "description": {
+          "description": "What the user should put in it, in a sentence.",
+          "type": "string"
+        },
+        "default": {
+          "description": "Starting contents in the program's own format, used when the user has no such file yet.\nMust work on any computer, so comment out anything specific.",
+          "type": "string",
+          "default": ""
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "file",
+        "description"
+      ]
+    }
+  }
+}

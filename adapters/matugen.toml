@@ -1,0 +1,27 @@
+format = 1
+
+[tool]
+id = "matugen"
+name = "matugen"
+summary = "Generates Material You colours from a wallpaper and writes them into other programs' configs."
+homepage = "https://github.com/InioX/matugen"
+kind = "component"
+provides = ["colors"]
+default-start = "on-demand"
+notes = [
+  "It writes files when run. Have it write separate colour files that your configs include, not the configs themselves.",
+  "Ship an already generated copy of each colour file, so the desktop looks right before it first runs.",
+]
+
+[detect]
+binaries = ["matugen"]
+version = ["matugen", "--version"]
+
+[[config]]
+file = "{config}/matugen/config.toml"
+language = "toml"
+
+[packages]
+arch = ["matugen"]
+void = ["matugen"]
+nix = ["matugen"]

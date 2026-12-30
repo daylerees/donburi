@@ -1,0 +1,14 @@
+[package]
+name = "donburi-core"
+description = "Package and adapter formats, validation and documentation for Donburi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+include_dir.workspace = true
+schemars.workspace = true
+semver.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true

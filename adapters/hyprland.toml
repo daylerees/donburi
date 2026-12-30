@@ -1,0 +1,48 @@
+format = 1
+
+[tool]
+id = "hyprland"
+name = "Hyprland"
+summary = "Dynamic tiling Wayland compositor with animations and effects."
+homepage = "https://hypr.land"
+kind = "compositor"
+notes = [
+  "0.57 and later read only hyprland.lua. A hyprland.conf is ignored without an error, so write Lua for new packages.",
+  "0.55 and 0.56 read hyprland.lua if it exists, otherwise hyprland.conf. Earlier versions read only hyprland.conf.",
+  "Moving between the two formats needs a new session. hyprctl reload is not enough.",
+  "In Lua, split files with require(\"name\"), which looks in the config folder. Load a local file with dofile(\"@DONBURI_LOCAL@/monitors.lua\").",
+]
+
+[detect]
+binaries = ["Hyprland"]
+version = ["Hyprland", "--version"]
+
+[session]
+display = "wayland"
+command = ["start-hyprland"]
+desktop-name = "Hyprland"
+
+[[config]]
+file = "{config}/hypr/hyprland.lua"
+language = "lua"
+versions = ">=0.55"
+include = 'dofile("{path}")'
+
+[[config]]
+file = "{config}/hypr/hyprland.conf"
+language = "hyprlang"
+versions = "<0.57"
+include = "source = {path}"
+
+[commands]
+reload = ["hyprctl", "reload"]
+check = ["Hyprland", "--verify-config", "--config", "{config-file}"]
+live-reload = true
+
+[packages]
+arch = ["hyprland"]
+debian = ["hyprland"]
+ubuntu = ["hyprland"]
+opensuse = ["hyprland"]
+nix = ["hyprland"]
+alpine = ["hyprland"]

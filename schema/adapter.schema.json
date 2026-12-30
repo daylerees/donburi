@@ -1,0 +1,524 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Adapter",
+  "description": "An adapter teaches Donburi about one program: where its config lives, how to start, check and\nreload it, and what it is called on each distribution. No Rust is needed to add one.\n\nDonburi has adapters built in. A package can carry more as `adapters/<id>.toml`. Unknown keys\nare errors. Leave out anything you have not confirmed in the program's documentation.\n\nCommands are lists of arguments run without a shell. They may contain `{config-file}` (full\npath of the main config file), `{config-dir}` (its folder) and `{name}` (the component's\n`config` value).",
+  "type": "object",
+  "properties": {
+    "format": {
+      "description": "Version of this file format. Always `1` for now.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "tool": {
+      "description": "What the program is.",
+      "$ref": "#/$defs/Tool"
+    },
+    "detect": {
+      "description": "How to tell whether it is installed, and which version.",
+      "$ref": "#/$defs/Detect"
+    },
+    "session": {
+      "description": "How to start a session. Compositors and window managers only, and required for them.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Session"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "config": {
+      "description": "Where its config lives. Give one `[[config]]` per format if the program has changed\nformat between versions, newest first.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Config"
+      },
+      "default": []
+    },
+    "commands": {
+      "description": "How to run and control it.",
+      "$ref": "#/$defs/Commands",
+      "default": {
+        "start": null,
+        "reload": null,
+        "check": null,
+        "stop": null,
+        "live-reload": false
+      }
+    },
+    "activation": {
+      "description": "Ways the system may start it without being asked.",
+      "$ref": "#/$defs/Activation",
+      "default": {
+        "dbus-names": [],
+        "systemd-units": []
+      }
+    },
+    "packages": {
+      "description": "Package names per distribution.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "default": {}
+    },
+    "private": {
+      "description": "What must never leave the user's computer.",
+      "$ref": "#/$defs/Private",
+      "default": {
+        "files": [],
+        "keys": []
+      }
+    },
+    "build": {
+      "description": "How to build it, for programs configured by editing their source, such as dwm.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Build"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "tool",
+    "detect"
+  ],
+  "$defs": {
+    "Tool": {
+      "description": "`[tool]`: what the program is.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Short unique id: lowercase letters, digits and hyphens. Must match the file name.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Name as its project writes it.",
+          "type": "string"
+        },
+        "summary": {
+          "description": "What it does, in one sentence.",
+          "type": "string"
+        },
+        "homepage": {
+          "description": "The project's website.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "Whether it runs the session or runs inside it.",
+          "$ref": "#/$defs/Kind"
+        },
+        "provides": {
+          "description": "Jobs it does with any config. Leave empty if that depends on the config, as with Quickshell.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Role"
+          },
+          "default": []
+        },
+        "default-start": {
+          "description": "How it starts unless a package says otherwise. Not used for compositors.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Start"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "notes": {
+          "description": "Advice for people and language models writing configs for it: common mistakes, version\nchanges, how to include `@DONBURI_LOCAL@` files.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "summary",
+        "homepage",
+        "kind"
+      ]
+    },
+    "Kind": {
+      "description": "What sort of program it is.",
+      "oneOf": [
+        {
+          "description": "Runs the session: a Wayland compositor or X11 window manager. Named in\n`environment.compositor`.",
+          "type": "string",
+          "const": "compositor"
+        },
+        {
+          "description": "Runs inside the session. Used under `components`.",
+          "type": "string",
+          "const": "component"
+        }
+      ]
+    },
+    "Role": {
+      "description": "A job that a component does on the desktop.",
+      "oneOf": [
+        {
+          "description": "Shows a status bar or panel. An environment may have several.",
+          "type": "string",
+          "const": "bar"
+        },
+        {
+          "description": "Shows a dock of apps. An environment may have several.",
+          "type": "string",
+          "const": "dock"
+        },
+        {
+          "description": "Finds and opens apps. One per environment.",
+          "type": "string",
+          "const": "launcher"
+        },
+        {
+          "description": "Receives and shows notifications. One per environment: D-Bus lets only one program do this.",
+          "type": "string",
+          "const": "notifications"
+        },
+        {
+          "description": "Locks the screen. One per environment.",
+          "type": "string",
+          "const": "lock"
+        },
+        {
+          "description": "Runs actions after a period without input. One per environment.",
+          "type": "string",
+          "const": "idle"
+        },
+        {
+          "description": "Draws the wallpaper. One per environment.",
+          "type": "string",
+          "const": "wallpaper"
+        },
+        {
+          "description": "Shows volume and brightness changes on screen. One per environment.",
+          "type": "string",
+          "const": "osd"
+        },
+        {
+          "description": "Keeps clipboard history. One per environment.",
+          "type": "string",
+          "const": "clipboard"
+        },
+        {
+          "description": "Asks for a password when an app needs admin rights. One per environment.",
+          "type": "string",
+          "const": "polkit-agent"
+        },
+        {
+          "description": "Warms the screen colours at night. One per environment.",
+          "type": "string",
+          "const": "night-light"
+        },
+        {
+          "description": "Generates colours for other programs, usually from the wallpaper. One per environment.",
+          "type": "string",
+          "const": "colors"
+        },
+        {
+          "description": "A terminal emulator. An environment may have several.",
+          "type": "string",
+          "const": "terminal"
+        },
+        {
+          "description": "Desktop widgets that fit no other role. An environment may have several.",
+          "type": "string",
+          "const": "widgets"
+        }
+      ]
+    },
+    "Start": {
+      "description": "How a component gets started.",
+      "oneOf": [
+        {
+          "description": "Donburi starts it with the environment and stops it when switching away. Do not also\nstart it from the compositor's config, or it will run twice.",
+          "type": "string",
+          "const": "session"
+        },
+        {
+          "description": "Nothing starts it in advance. It runs when used, for example from a keybind.",
+          "type": "string",
+          "const": "on-demand"
+        },
+        {
+          "description": "The compositor's own config starts it (Hyprland `exec-once`, niri `spawn-at-startup`,\nSway `exec`). Donburi cannot turn these off by itself, so prefer `session`.",
+          "type": "string",
+          "const": "compositor"
+        }
+      ]
+    },
+    "Detect": {
+      "description": "`[detect]`: finding the program.",
+      "type": "object",
+      "properties": {
+        "binaries": {
+          "description": "Program names. It counts as installed if any of them is on the `PATH`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "version": {
+          "description": "Command that prints the version. The first dotted number in its output is used.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "binaries"
+      ]
+    },
+    "Session": {
+      "description": "`[session]`: starting a compositor or window manager.",
+      "type": "object",
+      "properties": {
+        "display": {
+          "description": "Display system.",
+          "$ref": "#/$defs/Display"
+        },
+        "command": {
+          "description": "Command a login screen would run.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "desktop-name": {
+          "description": "Value for `XDG_CURRENT_DESKTOP`.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "display",
+        "command",
+        "desktop-name"
+      ]
+    },
+    "Display": {
+      "description": "Display system.",
+      "oneOf": [
+        {
+          "description": "A Wayland compositor.",
+          "type": "string",
+          "const": "wayland"
+        },
+        {
+          "description": "An X11 window manager. An X server has to be started for it.",
+          "type": "string",
+          "const": "x11"
+        }
+      ]
+    },
+    "Config": {
+      "description": "`[[config]]`: one config format and where it lives.",
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "Main file, starting with `{config}`, `{data}` or `{home}`, for example\n`{config}/niri/config.kdl`. May contain `{name}`.",
+          "type": "string"
+        },
+        "language": {
+          "description": "Language it is written in, for example `kdl`, `toml`, `lua` or `ini`.",
+          "type": "string"
+        },
+        "versions": {
+          "description": "Program versions that read this format. Leave out if all do.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Versions"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "include": {
+          "description": "The line that includes another file, with `{path}` where its path goes, for example\n`include \"{path}\"`. Leave out if it cannot include files.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "include-versions": {
+          "description": "Program versions in which `include` works. Leave out if all versions here do.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Versions"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "file",
+        "language"
+      ]
+    },
+    "Versions": {
+      "description": "A range of tool versions: one or more comparisons separated by commas, all of which must\nhold. Operators are `>=`, `>`, `<=`, `<` and `=`. Example: `\">=0.55, <0.57\"`.\n\nVersions are compared number by number, so `26.04` and `0.57.2` both work.",
+      "type": "string"
+    },
+    "Commands": {
+      "description": "`[commands]`: running and controlling the program. Leave out what it cannot do.",
+      "type": "object",
+      "properties": {
+        "start": {
+          "description": "Starts it in the foreground. Not used for compositors, which have `[session]`.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "reload": {
+          "description": "Makes the running program read its config again.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "check": {
+          "description": "Checks `{config-file}` without applying it, and fails if it is wrong.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "stop": {
+          "description": "Stops it. Without this, Donburi ends the process it started.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "live-reload": {
+          "description": "`true` if it notices config changes by itself, so no reload is needed.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "Activation": {
+      "description": "`[activation]`: ways the program can start on its own, so that Donburi can prevent a disabled\ncomponent from appearing anyway.",
+      "type": "object",
+      "properties": {
+        "dbus-names": {
+          "description": "D-Bus names it takes, for example `org.freedesktop.Notifications`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "systemd-units": {
+          "description": "Systemd user units it installs, for example `waybar.service`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
+      },
+      "additionalProperties": false
+    },
+    "Private": {
+      "description": "`[private]`: what export must leave out.",
+      "type": "object",
+      "properties": {
+        "files": {
+          "description": "Files and folders holding history, caches, logins or keys, starting with `{config}`,\n`{data}` or `{home}`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "keys": {
+          "description": "Config keys that often hold personal details, for example `location`. Export asks about them.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
+      },
+      "additionalProperties": false
+    },
+    "Build": {
+      "description": "`[build]`: building from source. Donburi always shows this and asks before running it.",
+      "type": "object",
+      "properties": {
+        "commands": {
+          "description": "Build commands, run in order inside a copy of the source folder. Must not need admin rights.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "output": {
+          "description": "The built program, relative to the source folder.",
+          "type": "string"
+        },
+        "packages": {
+          "description": "Packages needed to build it, per distribution.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "default": {}
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "commands",
+        "output"
+      ]
+    }
+  }
+}

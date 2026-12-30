@@ -1,0 +1,35 @@
+format = 1
+
+[tool]
+id = "kitty"
+name = "kitty"
+summary = "GPU-accelerated terminal emulator."
+homepage = "https://sw.kovidgoyal.net/kitty/"
+kind = "component"
+provides = ["terminal"]
+default-start = "on-demand"
+notes = ["Later lines win, so put include lines for local files last."]
+
+[detect]
+binaries = ["kitty"]
+version = ["kitty", "--version"]
+
+[[config]]
+file = "{config}/kitty/kitty.conf"
+language = "kitty"
+include = "include {path}"
+
+[commands]
+start = ["kitty"]
+reload = ["pkill", "-USR1", "-x", "kitty"]
+
+[packages]
+arch = ["kitty"]
+debian = ["kitty"]
+ubuntu = ["kitty"]
+fedora = ["kitty"]
+opensuse = ["kitty"]
+void = ["kitty"]
+gentoo = ["x11-terms/kitty"]
+nix = ["kitty"]
+alpine = ["kitty"]

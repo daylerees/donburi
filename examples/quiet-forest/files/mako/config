@@ -1,0 +1,11 @@
+font=JetBrains Mono 11
+background-color=#262e28
+text-color=#d5ddd2
+border-color=#8fb996
+border-size=2
+border-radius=8
+default-timeout=5000
+
+[urgency=critical]
+border-color=#d08770
+default-timeout=0

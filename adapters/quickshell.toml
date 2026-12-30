@@ -1,0 +1,35 @@
+format = 1
+
+[tool]
+id = "quickshell"
+name = "Quickshell"
+summary = "Toolkit for building bars, panels and whole desktop shells in QML."
+homepage = "https://quickshell.org"
+kind = "component"
+default-start = "session"
+notes = [
+  "Always set provides in donburi.toml. Quickshell's jobs depend entirely on the QML.",
+  "Put the config in {config}/quickshell/<name>/shell.qml and set config = \"<name>\".",
+  "Do not create {config}/quickshell/shell.qml: when it exists, named configs are not considered.",
+  "A shell that shows notifications must not be combined with mako, dunst or similar.",
+]
+
+[detect]
+binaries = ["qs", "quickshell"]
+version = ["qs", "--version"]
+
+[[config]]
+file = "{config}/quickshell/{name}/shell.qml"
+language = "qml"
+
+[commands]
+start = ["qs", "-c", "{name}"]
+stop = ["qs", "kill", "-c", "{name}"]
+live-reload = true
+
+[packages]
+arch = ["quickshell"]
+debian = ["quickshell"]
+fedora = ["quickshell"]
+void = ["quickshell"]
+nix = ["quickshell"]

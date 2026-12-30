@@ -1,0 +1,41 @@
+format = 1
+
+[tool]
+id = "waybar"
+name = "Waybar"
+summary = "Status bar for Wayland compositors, styled with CSS."
+homepage = "https://github.com/Alexays/Waybar"
+kind = "component"
+provides = ["bar"]
+default-start = "session"
+notes = [
+  "Workspace modules are named after the compositor: niri/workspaces, hyprland/workspaces, sway/workspaces.",
+  "style.css sits beside the config. It uses GTK CSS, which is smaller than web CSS: no flexbox or grid.",
+  "The main file wins over the files it includes.",
+]
+
+[detect]
+binaries = ["waybar"]
+version = ["waybar", "--version"]
+
+[[config]]
+file = "{config}/waybar/config.jsonc"
+language = "jsonc"
+include = '"include": ["{path}"]'
+
+[commands]
+start = ["waybar"]
+reload = ["pkill", "-USR2", "-x", "waybar"]
+
+[activation]
+systemd-units = ["waybar.service"]
+
+[packages]
+arch = ["waybar"]
+debian = ["waybar"]
+ubuntu = ["waybar"]
+fedora = ["waybar"]
+opensuse = ["waybar"]
+gentoo = ["gui-apps/waybar"]
+nix = ["waybar"]
+alpine = ["waybar"]

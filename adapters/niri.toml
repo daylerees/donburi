@@ -1,0 +1,40 @@
+format = 1
+
+[tool]
+id = "niri"
+name = "niri"
+summary = "Wayland compositor that arranges windows in a scrolling strip."
+homepage = "https://github.com/niri-wm/niri"
+kind = "compositor"
+notes = [
+  "Includes work only at the top level of the config, never inside a section.",
+  "Includes are positional: they override what comes before them. Put local files last.",
+  "Start programs from donburi.toml, not with spawn-at-startup, so they can be turned off.",
+]
+
+[detect]
+binaries = ["niri"]
+version = ["niri", "--version"]
+
+[session]
+display = "wayland"
+command = ["niri-session"]
+desktop-name = "niri"
+
+[[config]]
+file = "{config}/niri/config.kdl"
+language = "kdl"
+include = 'include "{path}"'
+include-versions = ">=25.11"
+
+[commands]
+check = ["niri", "validate", "--config", "{config-file}"]
+live-reload = true
+
+[packages]
+arch = ["niri"]
+fedora = ["niri"]
+opensuse = ["niri"]
+void = ["niri"]
+nix = ["niri"]
+alpine = ["niri"]

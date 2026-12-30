@@ -1,0 +1,36 @@
+format = 1
+
+[tool]
+id = "umbriel"
+name = "Umbriel"
+summary = "Wayland compositor with scrolling, dwindle and master layouts."
+homepage = "https://github.com/noctalia-dev/umbriel"
+kind = "compositor"
+notes = [
+  "The main file wins over its includes, and later includes win over earlier ones. Do not set a value in the main file if a local file should change it.",
+  "The include line is the files list of the [include] table. A file under [include.optional] may be missing.",
+  "Config keys may still change between releases, so set environment.versions.",
+]
+
+[detect]
+binaries = ["umbriel"]
+version = ["umbriel", "--version"]
+
+[session]
+display = "wayland"
+command = ["start-umbriel"]
+desktop-name = "Umbriel"
+
+[[config]]
+file = "{config}/umbriel/config.toml"
+language = "toml"
+include = 'files = ["{path}"]'
+
+[commands]
+check = ["umbriel", "config", "validate", "-c", "{config-file}"]
+live-reload = true
+
+[packages]
+arch = ["umbriel"]
+opensuse = ["umbriel"]
+nix = ["umbriel"]

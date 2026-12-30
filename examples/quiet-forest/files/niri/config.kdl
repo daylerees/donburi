@@ -1,0 +1,33 @@
+prefer-no-csd
+
+layout {
+    gaps 12
+    background-color "#1b211d"
+    focus-ring {
+        width 2
+        active-color "#8fb996"
+        inactive-color "#3a453d"
+    }
+}
+
+window-rule {
+    geometry-corner-radius 8
+    clip-to-geometry true
+}
+
+binds {
+    Mod+Return { spawn "kitty"; }
+    Mod+D { spawn "fuzzel"; }
+    Mod+Q { close-window; }
+    Mod+Left { focus-column-left; }
+    Mod+Right { focus-column-right; }
+    Mod+Shift+Left { move-column-left; }
+    Mod+Shift+Right { move-column-right; }
+    Mod+Up { focus-workspace-up; }
+    Mod+Down { focus-workspace-down; }
+    Mod+F { maximize-column; }
+    Mod+Shift+E { quit; }
+}
+
+// Last, so that it wins over everything above.
+include "@DONBURI_LOCAL@/machine.kdl"

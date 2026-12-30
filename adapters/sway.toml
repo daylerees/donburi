@@ -1,0 +1,41 @@
+format = 1
+
+[tool]
+id = "sway"
+name = "Sway"
+summary = "Tiling Wayland compositor compatible with i3 configs."
+homepage = "https://swaywm.org"
+kind = "compositor"
+notes = [
+  "exec runs once at start, and exec_always again on every reload. Start programs from donburi.toml instead.",
+  "Sway draws its own bar if the config has a bar block. Leave it out when using another bar.",
+]
+
+[detect]
+binaries = ["sway"]
+version = ["sway", "--version"]
+
+[session]
+display = "wayland"
+command = ["sway"]
+desktop-name = "sway"
+
+[[config]]
+file = "{config}/sway/config"
+language = "sway"
+include = "include {path}"
+
+[commands]
+reload = ["swaymsg", "reload"]
+check = ["sway", "--validate", "--config", "{config-file}"]
+
+[packages]
+arch = ["sway"]
+debian = ["sway"]
+ubuntu = ["sway"]
+fedora = ["sway"]
+opensuse = ["sway"]
+void = ["sway"]
+gentoo = ["gui-wm/sway"]
+nix = ["sway"]
+alpine = ["sway"]

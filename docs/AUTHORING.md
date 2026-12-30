@@ -1,0 +1,134 @@
+# Building a Donburi package
+
+This guide is for people and language models. `donburi docs` prints it together with every
+key's reference and the list of known programs, so one command gives a model all it needs.
+
+> **Status:** this early version can check and document packages. Installing, switching,
+> importing and exporting are not built yet. The format may still change before 1.0.
+
+## What a package is
+
+A folder with a `donburi.toml` and the config files it refers to:
+
+```text
+quiet-forest/
+  donburi.toml        describes everything
+  README.md           longer description
+  files/<program>/    config files, one folder per program
+  previews/           screenshots
+  adapters/<id>.toml  only for programs Donburi does not know
+```
+
+`examples/quiet-forest` in Donburi's repository is a complete package to copy from.
+
+## The smallest package
+
+```toml
+format = 1
+
+[package]
+id = "yourname/first"
+name = "First"
+version = "0.1.0"
+summary = "A plain Sway desktop."
+authors = ["yourname"]
+
+[environment]
+compositor = "sway"
+files = [{ source = "files/sway/config", target = "{config}/sway/config" }]
+```
+
+## Steps
+
+1. Choose one compositor and the fewest components that do the jobs wanted. Run
+   `donburi adapters` for the ids Donburi knows.
+2. Run `donburi adapters <id>` for each. It gives the config path, language, include syntax and
+   `notes` on common mistakes. Read the notes before writing the config.
+3. Write each program's config under `files/<program>/` and map it with `files`.
+4. Move anything that depends on the computer into `[local]`.
+5. Run `donburi check <folder>` and fix everything it prints. `--publish` also checks what a
+   public listing needs.
+6. Run each program's own check on its config: `commands.check` in its adapter.
+
+## Rules
+
+- **Only what is listed runs.** Do not add a component the desktop does not use. If a Quickshell
+  shell already draws the bar and notifications, do not add Waybar and mako.
+- **One program per job.** Each component `provides` jobs. Two enabled components cannot both do
+  `notifications`, `launcher`, `lock`, `idle`, `wallpaper`, `osd`, `clipboard`, `polkit-agent`,
+  `night-light` or `colors`. Bars, docks, terminals and widgets may be repeated.
+- **Donburi starts programs, not the compositor.** Leave `exec-once`, `spawn-at-startup` and
+  `exec` out of compositor configs. A program started there cannot be turned off and may run twice.
+- **Optional extras** are listed with `enabled = false`.
+- **Match the display system.** Wayland-only programs do not work in an X11 session such as i3.
+- **Claim narrow paths.** Map `{config}/niri/config.kdl`, never `{config}` itself. Two maps must
+  not overlap.
+- **Do not guess.** Leave out package names and keys you cannot confirm.
+
+## Two kinds of placeholder
+
+| Where | Form | Example |
+|---|---|---|
+| `target` in `donburi.toml` | `{config}`, `{data}`, `{home}` | `{config}/waybar` |
+| Inside config files | `@DONBURI_CONFIG@`, `@DONBURI_DATA@`, `@DONBURI_HOME@`, `@DONBURI_LOCAL@` | `include "@DONBURI_LOCAL@/machine.kdl"` |
+
+Files using the second kind need `template = true` in their file map. Adapter commands have three
+of their own: `{config-file}`, `{config-dir}` and `{name}`.
+
+## Settings that belong to the computer
+
+Monitors, keyboard layout, location and API keys go in a local file:
+
+```toml
+[local.machine]
+file = "machine.kdl"
+description = "Your monitors and keyboard layout."
+default = "// output \"DP-1\" { scale 1.0; }\n"
+```
+
+Include it from the config as `@DONBURI_LOCAL@/machine.kdl`. The `default` must work on any
+computer, so keep examples commented out.
+
+## Quickshell
+
+Quickshell's jobs depend on its QML, so always say what the shell does:
+
+```toml
+[components.quickshell]
+config = "my-shell"
+provides = ["bar", "notifications", "launcher", "osd"]
+files = [{ source = "files/quickshell/my-shell", target = "{config}/quickshell/my-shell" }]
+```
+
+## Keeping private things out
+
+Never include names, emails, `/home/<user>` paths, hostnames, coordinates, tokens, histories or
+caches. Check screenshots and image metadata too. `donburi check` finds home paths, but does not
+yet look for the rest.
+
+## Programs Donburi does not know
+
+Add `adapters/<id>.toml` to the package:
+
+```toml
+format = 1
+
+[tool]
+id = "mybar"
+name = "MyBar"
+summary = "A small bar."
+homepage = "https://example.com/mybar"
+kind = "component"
+provides = ["bar"]
+default-start = "session"
+
+[detect]
+binaries = ["mybar"]
+
+[[config]]
+file = "{config}/mybar/config.toml"
+language = "toml"
+
+[commands]
+start = ["mybar"]
+```

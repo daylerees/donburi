@@ -1,0 +1,65 @@
+# A complete Donburi package. Every table a normal package needs is shown here.
+# All keys: `donburi docs manifest`. Check your changes: `donburi check <folder>`.
+
+format = 1
+
+[package]
+id = "donburi/quiet-forest"      # permanent: updates are matched by it
+name = "Quiet Forest"
+version = "0.1.0"
+summary = "Muted green niri desktop with a minimal bar."
+description = "README.md"
+authors = ["donburi"]
+license = "MIT"
+tags = ["minimal", "dark", "green"]
+
+# The compositor. Its programs are started by Donburi, not by its own config, so that each one
+# can be turned off.
+[environment]
+compositor = "niri"
+versions = ">=25.11"             # the first version with `include`
+files = [
+  # template = true because config.kdl uses @DONBURI_LOCAL@
+  { source = "files/niri/config.kdl", target = "{config}/niri/config.kdl", template = true },
+]
+
+# Programs. Only these are installed, linked and started. Jobs and start behaviour come from
+# each program's adapter unless set here.
+[components.waybar]
+files = [{ source = "files/waybar", target = "{config}/waybar" }]
+
+[components.mako]
+files = [{ source = "files/mako/config", target = "{config}/mako/config" }]
+
+[components.fuzzel]              # on-demand: opened by a keybind in config.kdl
+files = [{ source = "files/fuzzel/fuzzel.ini", target = "{config}/fuzzel/fuzzel.ini" }]
+
+[components.kitty]
+files = [{ source = "files/kitty/kitty.conf", target = "{config}/kitty/kitty.conf" }]
+
+[components.matugen]
+enabled = false                  # an optional extra: not installed unless turned on
+
+[appearance]
+color-scheme = "dark"
+cursor-size = 24
+monospace-font = "JetBrains Mono 11"
+palette = { background = "#1b211d", surface = "#262e28", text = "#d5ddd2", accent = "#8fb996" }
+
+# Something to install that has no adapter. Distributions with unknown names are left out.
+[packages.jetbrains-mono]
+reason = "Font used by the bar and terminal"
+names = { arch = ["ttf-jetbrains-mono"], debian = ["fonts-jetbrains-mono"], ubuntu = ["fonts-jetbrains-mono"], fedora = ["jetbrains-mono-fonts"] }
+
+# Settings that belong to the computer. Kept outside the package and never exported.
+[local.machine]
+file = "machine.kdl"
+description = "Your monitors and keyboard layout."
+default = """
+// Run `niri msg outputs` for names, then for example:
+// output "DP-1" {
+//     mode "2560x1440@144"
+//     scale 1.0
+// }
+// input { keyboard { xkb { layout "us"; }; }; }
+"""

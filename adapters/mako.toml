@@ -1,0 +1,40 @@
+format = 1
+
+[tool]
+id = "mako"
+name = "mako"
+summary = "Lightweight notification daemon for Wayland."
+homepage = "https://github.com/emersion/mako"
+kind = "component"
+provides = ["notifications"]
+default-start = "session"
+notes = [
+  "Global options come first. A [criteria] section applies to matching notifications, and the last match wins.",
+  "include needs an absolute path or one starting with ~/.",
+]
+
+[detect]
+binaries = ["mako"]
+
+[[config]]
+file = "{config}/mako/config"
+language = "ini"
+include = "include={path}"
+
+[commands]
+start = ["mako"]
+reload = ["makoctl", "reload"]
+
+[activation]
+dbus-names = ["org.freedesktop.Notifications"]
+systemd-units = ["mako.service"]
+
+[packages]
+arch = ["mako"]
+debian = ["mako-notifier"]
+ubuntu = ["mako-notifier"]
+fedora = ["mako"]
+opensuse = ["mako"]
+gentoo = ["gui-apps/mako"]
+nix = ["mako"]
+alpine = ["mako"]
