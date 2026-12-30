@@ -132,6 +132,9 @@ read what a screenshot shows.
 It is usually quicker and safer to change its files than to write them from nothing. They are in the
 folder it names, under `live/`, and `donburi export <name> --folder <folder>` makes a package of them.
 
+It also adds the new environment to the login screen, which asks for the user's password. Use
+`--no-login-entry` when nobody is there to type it.
+
 `donburi new <name> --from <environment>` begins with a copy of an environment instead. Keep the
 first author's name and licence.
 

@@ -25,6 +25,10 @@ donburi new "Loud Forest" --compositor sway --shell quickshell --colors nord --c
 donburi new "sam/My Nori" --from donburi-nori      # your own version of a rice you have
 ```
 
+Each new rice gets its own entry on the login screen, which needs your password. Log out, choose
+it, and work on it from inside: niri and Hyprland show changes as you save, Sway after
+Super+Shift+C, and Waybar's style as you save. `--no-login-entry` leaves the login screen alone.
+
 Or press New rice in the window, which draws the desktop while you choose. You pick the window
 manager, shell, launcher, notifications, terminal, colours, corners, gaps, font and wallpaper, and
 get a complete desktop with every file yours to change. `donburi new --help` lists the choices.

@@ -10,7 +10,7 @@ export PATH="$HOME/bin:$PATH"
 mkdir -p ~/bin; cp /src/target/debug/donburi ~/bin/
 bad=0
 no() { echo "not ok: $*"; bad=1; }
-donburi new "t/Rice $n" --compositor "$wm" --shell "$shell" --bar "$bar" --launcher "$launcher" \
+donburi new "t/Rice $n" --no-login-entry --compositor "$wm" --shell "$shell" --bar "$bar" --launcher "$launcher" \
     --notifications "$notifications" --terminal "$terminal" --colors "$colors" --wallpaper "$wallpaper" \
     --font "$font" --corners "$size" --gaps "$size" || no new
 live=~/.local/share/donburi/envs/t/rice-$n/live/config

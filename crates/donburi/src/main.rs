@@ -142,6 +142,9 @@ enum Command {
         /// Copy this environment, with your changes to it, instead of starting from choices
         #[arg(long, conflicts_with = "Choices")]
         from: Option<String>,
+        /// Do not add it to the login screen, which needs your password
+        #[arg(long)]
+        no_login_entry: bool,
         #[command(flatten)]
         choices: Choices,
     },
@@ -684,18 +687,36 @@ fn manage(command: Command) -> Result<String, Error> {
         Command::New {
             name,
             from,
+            no_login_entry,
             choices,
         } => {
             let made = match from {
                 Some(from) => starter::copy(&store, &store.find(&from)?, &name)?,
                 None => starter::create(&store, &choices.plan(name))?,
             };
-            format!(
-                "Made {0}. Change its files here:\n  {1}\n{2}See what it needs with `donburi packages {0}`, and try it with `donburi session {0}`\n",
-                made.env.id(),
+            let id = made.env.id();
+            print!(
+                "Made {id}. Change its files here:\n  {}\n{}See what it needs with `donburi packages {id}`\n",
                 made.env.dir.join("live").display(),
                 list("To know", &made.notes)
-            )
+            );
+            if no_login_entry {
+                format!("To work on it, start it with `donburi session {id}`\n")
+            } else {
+                println!("Adding it to the login screen");
+                let notes = login::add(&paths, Some(&made.env), &this()?, Ask::Terminal)
+                    .map_err(|e| {
+                        Error::new(format!(
+                            "{e}\n{id} is made, but not on the login screen yet. `donburi login-entry {id}` tries again"
+                        ))
+                    })?;
+                format!(
+                    "Log out, and choose {} on the login screen to work on it\n{}{}",
+                    made.env.manifest.package.name,
+                    list("To know", &notes),
+                    self_starting(&made.env, &paths)
+                )
+            }
         }
         Command::Create { name, compositor } => {
             let id = if name.contains('/') {

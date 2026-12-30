@@ -180,6 +180,14 @@ impl App {
                     go(Go::Login)
                 ),
             },
+            (state == Some(true)).then(|| {
+                act(
+                    Icon::Folder,
+                    "Open its files",
+                    Look::Main,
+                    Some(Message::Open(item.env.dir.join("live"))),
+                )
+            }),
             act(Icon::Screen, "Use on this desktop", Look::Plain, use_here),
             act(
                 Icon::Copy,

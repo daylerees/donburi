@@ -1,6 +1,7 @@
 // Status bar. Modules: https://github.com/Alexays/Waybar/wiki
 {
   "layer": "top",
+  "reload_style_on_change": true,
   "position": "left",
   "width": 48,
   "modules-left": ["<<workspaces>>"],

@@ -36,7 +36,8 @@ with_window "wrong one" remove; there && ! said "PASSWORD: " && ok "a wrong pass
 # The command line, which lets sudo ask in the terminal.
 mkdir -p ~/bin; cp /src/target/debug/donburi ~/bin/; export PATH=$HOME/bin:$PATH
 sh -c "donburi import --yes /src/examples/quiet-forest" >/dev/null || fail import
-type_it() { (sleep 1; echo "right one"; sleep 1) | script -qec "$1" /dev/null >/tmp/said-"$USER" 2>&1; }
+type_it() { (sleep "${2:-1}"; echo "right one"; sleep 1) | script -qec "$1" /dev/null >/tmp/said-"$USER" 2>&1; }
 mine=/usr/share/wayland-sessions/donburi-donburi-quiet-forest.desktop
 type_it "donburi login-entry quiet-forest"; [ -f $mine ] && said "is on the login screen" && ok "the command adds one" || fail "command"
+sudo -K; type_it "donburi new Fresh --wallpaper plain" 3; [ -f /usr/share/wayland-sessions/donburi-local-fresh.desktop ] && ok "a new rice is on the login screen" || fail "new"
 sudo -K; type_it "donburi remove quiet-forest --yes"; [ ! -f $mine ] && [ -z "$(donburi list | grep forest)" ] && ok "removing an environment takes it off too" || fail "remove environment"

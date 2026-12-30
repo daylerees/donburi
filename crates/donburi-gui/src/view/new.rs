@@ -46,15 +46,14 @@ impl App {
         let named = !self.field.trim().is_empty();
         let ready = named && (!begin.copying || from.is_some());
         let about = match (begin.copying, from) {
-            (true, Some(item)) => format!(
-                "A copy of {} with your changes in it, to go your own way with.",
+            (true, Some(item)) => Some(format!(
+                "A copy of {}, with your changes in it.",
                 item.env.manifest.package.name
-            ),
-            (true, None) => "Choose the rice to start from.".into(),
-            (false, _) => missing(&begin.plan, begin.installed.as_ref())
-                .unwrap_or_else(|| "Every file is yours to change afterwards.".into()),
+            )),
+            (true, None) => Some("Choose the rice to start from.".into()),
+            (false, _) => missing(&begin.plan, begin.installed.as_ref()),
         };
-        let name = field("What is it called?", &self.field)
+        let name = field("Quiet Forest, or sam/Quiet Forest to share it", &self.field)
             .id(FIELD)
             .on_input_maybe(self.busy.is_none().then_some(Message::Field))
             .on_submit_maybe(self.free(Message::Submit).filter(|_| ready));
@@ -63,8 +62,8 @@ impl App {
             column![
                 text("New rice").size(26).font(bold()),
                 name,
-                small("To share it, put your name in front: sam/Quiet Forest."),
-                small(about),
+                small("It gets its own entry on the login screen, for which you may be asked for your password. Log out and choose it there to work on it."),
+                about.map(small),
                 space().height(Fill),
                 self.answers("Make it", Look::Main, ready),
             ]

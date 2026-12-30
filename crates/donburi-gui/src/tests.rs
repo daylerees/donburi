@@ -791,7 +791,10 @@ fn a_new_rice_is_made_from_choices() {
     let parts: Vec<_> = env.manifest.components.keys().map(String::as_str).collect();
     assert_eq!(parts, ["dunst", "foot", "rofi", "swaybg", "waybar"]);
     assert_eq!(env.manifest.appearance.palette["background"], "#2e3440");
-    assert!(matches!(gui.app.page, Page::Home) && gui.sees("Loud Forest"));
+    let entry = "system/wayland-sessions/donburi-local-loud-forest.desktop";
+    assert!(gui.home.join(entry).exists(), "it can be logged in to");
+    assert!(matches!(gui.app.page, Page::Home));
+    assert!(gui.sees("Loud Forest is made, and on the login screen"));
     // The next one begins anew, and cannot have the same name.
     gui.click("New rice");
     assert_eq!(gui.app.begin.plan.colors, "nori");
@@ -852,4 +855,37 @@ fn a_new_rice_starts_from_one_that_is_there() {
     gui.send(Message::CopyOf("donburi/quiet-forest".into()));
     gui.click("Make it");
     assert_eq!(gui.app.items.len(), 3);
+}
+
+#[test]
+fn a_new_rice_is_kept_without_the_password() {
+    let mut gui = Gui::new();
+    gui.click("New rice");
+    gui.send(Message::Field("Mine".into()));
+    // Goes on until the login screen would be changed.
+    let effects = gui.app.step(Message::Submit);
+    let [Effect::Run(job, kind)] = &effects[..] else {
+        panic!("it is made first")
+    };
+    let made = job.clone().run(&gui.app.paths);
+    let effects = gui.app.step(Message::Done(Box::new(made), *kind));
+    let [Effect::Run(load, kind)] = &effects[..] else {
+        panic!("it is read next")
+    };
+    let loaded = load.clone().run(&gui.app.paths);
+    let effects = gui.app.step(Message::Done(Box::new(loaded), *kind));
+    let login =
+        |e: &Effect| matches!(e, Effect::Run(j, _) if matches!(**j, Job::Login { on: true, .. }));
+    assert!(effects.iter().any(login));
+    let mut refused = donburi_core::store::Error::new("No window for that");
+    refused.password = true;
+    let refused = Message::Done(Box::new(Err(refused)), crate::app::Kind::Asked);
+    gui.send(refused);
+    assert!(gui.sees("Your password"));
+    gui.click("Cancel");
+    assert!(gui.sees("Your rice is made, but not on the login screen yet"));
+    assert!(gui.sees("Add to login screen"));
+    // It is not asked again by itself.
+    gui.send(Message::Focused);
+    assert!(gui.app.busy.is_none() && matches!(gui.app.page, Page::Home));
 }

@@ -814,6 +814,10 @@ pub fn write(dir: &Path, plan: &Plan) -> Result<()> {
     ]) {
         let _ = writeln!(table, "| Super+{key} | {does} |");
     }
+    if plan.compositor == "sway" {
+        // The others notice changes by themselves.
+        table += "| Super+Shift+C | Read the Sway config again |\n";
+    }
     values.insert("keys".into(), table);
     values.insert("name".into(), name.clone());
     values.insert("summary".into(), summary.clone());

@@ -300,6 +300,8 @@ pub struct App {
     /// Typed, and forgotten as soon as it was used or the page is left.
     pub password: String,
     pub pending: Option<Pending>,
+    /// A rice that was just made and goes on the login screen next, with things to know.
+    fresh: Option<(String, Vec<String>)>,
     dark: bool,
     /// Whether the desktop said if it is dark. The first time, nothing has to fade.
     mode_known: bool,
@@ -471,6 +473,7 @@ impl App {
             from_pantry: false,
             password: String::new(),
             pending: None,
+            fresh: None,
             dark: false,
             mode_known: false,
             still: false,
@@ -865,11 +868,15 @@ impl App {
 
     /// Goes back one page, which is the start unless a rice from the pantry was looked at.
     fn back(&mut self) {
+        let fresh = self.fresh.take();
         let to_pantry = self.from_pantry && matches!(self.page, Page::Review(_) | Page::Peek(_));
         self.home();
         self.notice = None;
         if to_pantry {
             self.page = Page::Pantry;
+        }
+        if let Some((_, notes)) = fresh {
+            self.tell("Your rice is made, but not on the login screen yet", notes);
         }
     }
 
@@ -1419,6 +1426,20 @@ impl App {
         }
     }
 
+    /// What the chosen environment cannot start without, in a sentence.
+    fn to_install(&self) -> Option<String> {
+        let id = self.chosen.as_ref()?;
+        let (_, found) = self.programs.as_ref().filter(|(of, _)| of == id)?;
+        let missing = &found.as_ref()?.needs.missing;
+        let names: Vec<_> = missing.iter().map(|n| n.name.as_str()).collect();
+        (!names.is_empty()).then(|| {
+            format!(
+                "Install these first: {}. The command is under Programs.",
+                names.join(", ")
+            )
+        })
+    }
+
     /// Whether the export may be written: anything that looks private needs a yes first.
     pub fn may_write(&self) -> bool {
         !self.field.trim().is_empty()
@@ -1453,7 +1474,11 @@ impl App {
                 return;
             }
         }
-        let text = error.to_string();
+        let mut text = error.to_string();
+        if self.fresh.is_some() && !matches!(self.page, Page::New | Page::Password(_)) {
+            self.fresh = None;
+            text += "\nYour rice is made, but not on the login screen yet.";
+        }
         let mut lines = text.lines().map(str::to_owned);
         let first = lines.next().unwrap_or_default();
         let mut letters = first.chars();
@@ -1484,7 +1509,13 @@ impl App {
                     .or(self.items.first().map(|i| i.env.id().to_owned()));
                 self.chosen = id.clone();
                 self.match_pictures();
-                self.choose(id)
+                let mut out = self.choose(id);
+                // A new rice is worked on from inside, so it needs a way in.
+                let fresh = self.fresh.as_ref().map(|(id, _)| id);
+                if self.busy.is_none() && fresh.is_some() && fresh == self.chosen.as_ref() {
+                    out.extend(self.privileged(Pending::AddLogin, None));
+                }
+                out
             }
             Done::Looked => reload(),
             Done::Shelf(shelf) => {
@@ -1538,10 +1569,14 @@ impl App {
                 self.begin.installed = Some(here);
                 Vec::new()
             }
+            Done::Added { id, notes } if matches!(self.page, Page::New) => {
+                self.begin = Begin::default();
+                self.home();
+                self.chosen = Some(id.clone());
+                self.fresh = Some((id, notes));
+                reload()
+            }
             Done::Added { id, notes } => {
-                if matches!(self.page, Page::New) {
-                    self.begin = Begin::default();
-                }
                 self.home();
                 self.chosen = Some(id);
                 self.tell("Added. Nothing on your desktop has changed yet", notes);
@@ -1625,7 +1660,14 @@ impl App {
             }
             Done::Login(name, on, notes) => {
                 self.home();
-                if on {
+                if let Some((_, known)) = self.fresh.take().filter(|_| on) {
+                    let mut lines = vec![
+                        "Log out and choose it on the login screen to start working on it. Your current desktop stays as it is.".to_owned(),
+                    ];
+                    lines.extend(self.to_install());
+                    lines.extend(notes.into_iter().chain(known));
+                    self.tell(format!("{name} is made, and on the login screen"), lines);
+                } else if on {
                     let how = "Log out, and choose it from the list of sessions. Your current desktop stays as it is.";
                     let lines = std::iter::once(how.to_owned()).chain(notes).collect();
                     self.tell(format!("{name} is on the login screen"), lines);
