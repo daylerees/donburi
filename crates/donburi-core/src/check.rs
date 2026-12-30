@@ -93,19 +93,27 @@ pub fn check(dir: &Path, publish: bool) -> Report {
             return r;
         }
     };
+    r.problems = check_manifest(&m, dir, publish);
+    r.manifest = Some(m);
+    r
+}
+
+/// Checks a manifest that has been read, against the package in `dir`. Errors come first.
+pub fn check_manifest(m: &Manifest, dir: &Path, publish: bool) -> Vec<Problem> {
+    let mut r = Report::default();
     if m.format != FORMAT {
         r.error(
             "format",
             format!("is {}, but this Donburi reads format {FORMAT}", m.format),
         );
-        return r;
+        return r.problems;
     }
     let adapters = load_adapters(dir, &mut r);
-    identity(&m, dir, publish, &mut r);
-    compositor(&m, &adapters, &mut r);
-    components(&m, &adapters, &mut r);
-    files(&m, dir, &mut r);
-    locals(&m, &mut r);
+    identity(m, dir, publish, &mut r);
+    compositor(m, &adapters, &mut r);
+    components(m, &adapters, &mut r);
+    files(m, dir, &mut r);
+    locals(m, &mut r);
     for (name, colour) in &m.appearance.palette {
         let hex = colour.strip_prefix('#').unwrap_or_default();
         if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
@@ -124,8 +132,7 @@ pub fn check(dir: &Path, publish: bool) -> Report {
         }
     }
     r.problems.sort_by_key(|p| p.severity);
-    r.manifest = Some(m);
-    r
+    r.problems
 }
 
 fn load_adapters(dir: &Path, r: &mut Report) -> BTreeMap<String, Adapter> {

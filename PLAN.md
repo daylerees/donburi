@@ -13,7 +13,8 @@ library sits under a CLI and an iced GUI.
   apart from the package.
 - **Environments are kept apart**, one folder each, and switched in with links in `~/.config`.
   Many rices hard-code that path, so changing `XDG_CONFIG_HOME` would break them.
-- **Every switch can be undone.** Existing files are backed up and each step is logged first.
+- **Every switch can be undone.** Files in the way are renamed beside themselves, never deleted,
+  and each link is recorded before it is made. Tests interrupt a switch at every step.
 - **Imported code is not trusted.** Show autostart commands and packages first. Never run bundled
   install scripts. Block paths that lead outside the package.
 - **Computer-specific settings stay local** and are never exported. Export ends with a review.
@@ -25,8 +26,8 @@ library sits under a CLI and an iced GUI.
 1. **Formats and core**
    - [x] Package and adapter formats, checker, generated docs and schemas
    - [x] First twelve adapters
-   - [ ] Storage, linking, backup, rollback, recovery after a crash
-   - [ ] Turning components on and off
+   - [x] Storage, linking, backup, rollback, recovery after a crash
+   - [x] Turning components on and off (links only; starting and stopping comes with step 2)
 2. **Switching** within one compositor: Hyprland, niri and Sway, with Quickshell and Waybar
 3. **Import and export**: `.rice` archives with checksums, plain folders, git, Stow, chezmoi and
    yadm layouts, privacy scan and review, installing packages, containers per distribution

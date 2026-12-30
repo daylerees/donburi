@@ -3,8 +3,9 @@
 This guide is for people and language models. `donburi docs` prints it together with every
 key's reference and the list of known programs, so one command gives a model all it needs.
 
-> **Status:** this early version can check and document packages. Installing, switching,
-> importing and exporting are not built yet. The format may still change before 1.0.
+> **Status:** this early version checks, imports and switches packages by linking their files.
+> It does not yet install packages, start or stop programs, apply `[appearance]` or
+> `[environment] variables`, or export. The format may still change before 1.0.
 
 ## What a package is
 

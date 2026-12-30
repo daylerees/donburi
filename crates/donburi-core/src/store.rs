@@ -1,0 +1,473 @@
+//! Where Donburi keeps things, and the environments imported into it.
+//!
+//! ```text
+//! <data>/donburi/envs/<author>/<package>/
+//!   package/       the package as it was imported, never changed
+//!   live/          the copy that is linked into the home folder, placeholders filled in
+//!   local/         files from the manifest's [local] tables
+//!   settings.toml  which components the user turned on or off
+//! <state>/donburi/
+//!   state.toml     what is linked now, and where the originals went
+//! ```
+
+use std::{
+    collections::BTreeMap,
+    fmt,
+    fs::{self, File},
+    io::Write,
+    path::{Path, PathBuf},
+};
+
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    check::{self, Severity},
+    manifest::Manifest,
+};
+
+/// Why something could not be done, in words for the user.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Error {
+    message: String,
+    /// Set only by tests that pretend the computer lost power.
+    pub(crate) crash: bool,
+}
+
+impl Error {
+    pub fn new(message: impl Into<String>) -> Self {
+        Error {
+            message: message.into(),
+            crash: false,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn crash() -> Self {
+        Error {
+            message: "crash".into(),
+            crash: true,
+        }
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for Error {}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// Adds what was being done, and to which path, to an I/O error.
+pub(crate) trait Doing<T> {
+    fn doing(self, what: &str, path: &Path) -> Result<T>;
+}
+
+impl<T> Doing<T> for std::io::Result<T> {
+    fn doing(self, what: &str, path: &Path) -> Result<T> {
+        self.map_err(|e| Error::new(format!("cannot {what} {}: {e}", path.display())))
+    }
+}
+
+/// The user's folders.
+#[derive(Debug, Clone)]
+pub struct Paths {
+    pub home: PathBuf,
+    pub config: PathBuf,
+    pub data: PathBuf,
+    pub state: PathBuf,
+}
+
+impl Paths {
+    /// The usual folders under a home folder.
+    pub fn under(home: &Path) -> Self {
+        Paths {
+            home: home.to_owned(),
+            config: home.join(".config"),
+            data: home.join(".local/share"),
+            state: home.join(".local/state"),
+        }
+    }
+
+    /// The current user's folders, from `HOME` and the `XDG_*_HOME` variables.
+    pub fn from_env() -> Result<Self> {
+        let folder = |name: &str| {
+            std::env::var_os(name)
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+        };
+        let home = folder("HOME").ok_or_else(|| Error::new("HOME is not set to a full path"))?;
+        let mut paths = Paths::under(&home);
+        for (name, path) in [
+            ("XDG_CONFIG_HOME", &mut paths.config),
+            ("XDG_DATA_HOME", &mut paths.data),
+            ("XDG_STATE_HOME", &mut paths.state),
+        ] {
+            if let Some(set) = folder(name) {
+                *path = set;
+            }
+        }
+        Ok(paths)
+    }
+
+    /// Folder holding every imported environment.
+    pub fn envs(&self) -> PathBuf {
+        self.data.join("donburi/envs")
+    }
+
+    /// Folder holding Donburi's own records.
+    pub fn records(&self) -> PathBuf {
+        self.state.join("donburi")
+    }
+
+    /// Turns a checked `target` such as `{config}/waybar` into a full path.
+    fn resolve(&self, target: &str) -> Result<PathBuf> {
+        [
+            ("{config}/", &self.config),
+            ("{data}/", &self.data),
+            ("{home}/", &self.home),
+        ]
+        .iter()
+        .find_map(|(prefix, base)| target.strip_prefix(prefix).map(|rest| base.join(rest)))
+        .ok_or_else(|| Error::new(format!("`{target}` is not a valid target")))
+    }
+}
+
+/// `settings.toml`: the user's choices for one environment.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Settings {
+    /// Components turned on or off, against the package's defaults.
+    #[serde(default)]
+    pub components: BTreeMap<String, bool>,
+}
+
+/// One link Donburi makes: `target` in the home folder leads to `source` in its store.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Link {
+    pub target: PathBuf,
+    pub source: PathBuf,
+}
+
+/// An imported environment.
+#[derive(Debug, Clone)]
+pub struct Env {
+    pub dir: PathBuf,
+    /// The manifest as the package gives it.
+    pub manifest: Manifest,
+    pub settings: Settings,
+}
+
+impl Env {
+    pub fn id(&self) -> &str {
+        &self.manifest.package.id
+    }
+
+    /// Whether a component is on, counting the user's choice.
+    pub fn is_enabled(&self, component: &str) -> bool {
+        let default = self
+            .manifest
+            .components
+            .get(component)
+            .is_some_and(|c| c.enabled);
+        self.settings
+            .components
+            .get(component)
+            .copied()
+            .unwrap_or(default)
+    }
+
+    /// The manifest with the user's choices applied.
+    pub fn effective(&self) -> Manifest {
+        let mut manifest = self.manifest.clone();
+        for (name, component) in &mut manifest.components {
+            component.enabled = self.is_enabled(name);
+        }
+        manifest
+    }
+
+    /// Every link this environment needs. Disabled components have none.
+    pub fn links(&self, paths: &Paths) -> Result<Vec<Link>> {
+        let manifest = self.effective();
+        let components = manifest
+            .components
+            .values()
+            .filter(|c| c.enabled)
+            .flat_map(|c| &c.files);
+        manifest
+            .environment
+            .files
+            .iter()
+            .chain(components)
+            .chain(&manifest.files)
+            .map(|f| {
+                Ok(Link {
+                    target: paths.resolve(&f.target)?,
+                    source: self.dir.join("live").join(&f.source),
+                })
+            })
+            .collect()
+    }
+
+    pub(crate) fn save_settings(&self) -> Result<()> {
+        write_toml(&self.dir.join("settings.toml"), &self.settings)
+    }
+}
+
+/// Reads and adds environments.
+#[derive(Debug, Clone)]
+pub struct Store {
+    pub paths: Paths,
+}
+
+impl Store {
+    pub fn new(paths: Paths) -> Self {
+        Store { paths }
+    }
+
+    fn dir(&self, id: &str) -> PathBuf {
+        self.paths.envs().join(id)
+    }
+
+    /// Every environment, by id.
+    pub fn list(&self) -> Result<Vec<Env>> {
+        let mut ids = Vec::new();
+        for author in folders(&self.paths.envs())? {
+            for package in folders(&self.paths.envs().join(&author))? {
+                ids.push(format!("{author}/{package}"));
+            }
+        }
+        ids.sort();
+        ids.iter().map(|id| self.load(id)).collect()
+    }
+
+    /// Finds an environment by its id, or by the part after the slash if only one has it.
+    pub fn find(&self, name: &str) -> Result<Env> {
+        let mut found: Vec<Env> = self
+            .list()?
+            .into_iter()
+            .filter(|e| e.id() == name || e.id().split_once('/').is_some_and(|(_, n)| n == name))
+            .collect();
+        match found.len() {
+            0 => Err(Error::new(format!(
+                "there is no environment called `{name}`. Run `donburi list` to see them"
+            ))),
+            1 => Ok(found.remove(0)),
+            _ => {
+                let ids: Vec<_> = found.iter().map(Env::id).collect();
+                Err(Error::new(format!(
+                    "`{name}` could be {}. Use the full name",
+                    ids.join(" or ")
+                )))
+            }
+        }
+    }
+
+    pub(crate) fn load(&self, id: &str) -> Result<Env> {
+        let dir = self.dir(id);
+        let manifest = read_toml(&dir.join("package/donburi.toml"))?.ok_or_else(|| {
+            Error::new(format!(
+                "the environment `{id}` is missing its donburi.toml"
+            ))
+        })?;
+        let settings = read_toml(&dir.join("settings.toml"))?.unwrap_or_default();
+        Ok(Env {
+            dir,
+            manifest,
+            settings,
+        })
+    }
+
+    /// Copies a package folder into the store. Runs nothing and links nothing.
+    pub fn import(&self, from: &Path) -> Result<Env> {
+        let report = check::check(from, false);
+        let manifest = match report.manifest {
+            Some(ref m) if !report.has_errors() => m.clone(),
+            _ => {
+                let errors: Vec<_> = report
+                    .problems
+                    .iter()
+                    .filter(|p| p.severity == Severity::Error)
+                    .map(ToString::to_string)
+                    .collect();
+                return Err(Error::new(format!(
+                    "the package has mistakes:\n{}",
+                    errors.join("\n")
+                )));
+            }
+        };
+        let id = &manifest.package.id;
+        let dir = self.dir(id);
+        if exists(&dir) {
+            return Err(Error::new(format!(
+                "`{id}` is already imported. Remove it first with `donburi remove {id}`"
+            )));
+        }
+        let from = from.canonicalize().doing("read", from)?;
+        let envs = self.paths.envs();
+        fs::create_dir_all(&envs).doing("create", &envs)?;
+        let envs = envs.canonicalize().doing("read", &envs)?;
+        if envs.starts_with(&from) {
+            return Err(Error::new(
+                "the package folder contains Donburi's own data folder",
+            ));
+        }
+        // Built under another name first, so a half-copied environment is never listed.
+        let new = envs.join(format!(".new-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&new);
+        let built = self.build(&manifest, &from, &new, &dir).and_then(|()| {
+            let parent = dir.parent().expect("ids have two parts");
+            fs::create_dir_all(parent).doing("create", parent)?;
+            fs::rename(&new, &dir).doing("create", &dir)
+        });
+        if built.is_err() {
+            let _ = fs::remove_dir_all(&new);
+        }
+        built?;
+        self.load(id)
+    }
+
+    fn build(&self, m: &Manifest, from: &Path, new: &Path, dir: &Path) -> Result<()> {
+        copy(from, &new.join("package"), from)?;
+        copy(from, &new.join("live"), from)?;
+        let local = new.join("local");
+        fs::create_dir_all(&local).doing("create", &local)?;
+        for l in m.local.values() {
+            let file = local.join(&l.file);
+            fs::write(&file, &l.default).doing("write", &file)?;
+        }
+        let values = [
+            ("@DONBURI_HOME@", text(&self.paths.home)?),
+            ("@DONBURI_CONFIG@", text(&self.paths.config)?),
+            ("@DONBURI_DATA@", text(&self.paths.data)?),
+            ("@DONBURI_LOCAL@", text(&dir.join("local"))?),
+        ];
+        let components = m.components.values().flat_map(|c| &c.files);
+        for f in m
+            .environment
+            .files
+            .iter()
+            .chain(components)
+            .chain(&m.files)
+            .filter(|f| f.template)
+        {
+            fill_in(&new.join("live").join(&f.source), &values)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn delete(&self, env: &Env) -> Result<()> {
+        fs::remove_dir_all(&env.dir).doing("remove", &env.dir)?;
+        if let Some(author) = env.dir.parent() {
+            let _ = fs::remove_dir(author); // stays if the author has other packages
+        }
+        Ok(())
+    }
+}
+
+fn text(path: &Path) -> Result<String> {
+    path.to_str()
+        .map(str::to_owned)
+        .ok_or_else(|| Error::new(format!("{} is not valid UTF-8", path.display())))
+}
+
+/// Whether anything is at a path, including a broken link.
+pub(crate) fn exists(path: &Path) -> bool {
+    path.symlink_metadata().is_ok()
+}
+
+/// Names of the folders in a folder, leaving out hidden ones. Empty if it does not exist.
+fn folders(dir: &Path) -> Result<Vec<String>> {
+    if !exists(dir) {
+        return Ok(Vec::new());
+    }
+    let mut names = Vec::new();
+    for entry in fs::read_dir(dir).doing("read", dir)? {
+        let entry = entry.doing("read", dir)?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if entry.path().is_dir() && !name.starts_with('.') {
+            names.push(name);
+        }
+    }
+    Ok(names)
+}
+
+/// Copies a package folder. Links are kept if they are relative and stay inside `root`.
+fn copy(from: &Path, to: &Path, root: &Path) -> Result<()> {
+    let kind = from.symlink_metadata().doing("read", from)?.file_type();
+    if kind.is_dir() {
+        fs::create_dir_all(to).doing("create", to)?;
+        for entry in fs::read_dir(from).doing("read", from)? {
+            let entry = entry.doing("read", from)?;
+            if entry.file_name() != ".git" {
+                copy(&entry.path(), &to.join(entry.file_name()), root)?;
+            }
+        }
+        Ok(())
+    } else if kind.is_symlink() {
+        let link = fs::read_link(from).doing("read", from)?;
+        let inside = from.canonicalize().is_ok_and(|real| real.starts_with(root));
+        if link.is_absolute() || !inside {
+            return Err(Error::new(format!(
+                "{} must be a relative link to something in the package",
+                from.display()
+            )));
+        }
+        std::os::unix::fs::symlink(link, to).doing("create", to)
+    } else if kind.is_file() {
+        fs::copy(from, to).map(drop).doing("copy", from)
+    } else {
+        Err(Error::new(format!(
+            "{} is not a file, folder or link",
+            from.display()
+        )))
+    }
+}
+
+/// Replaces placeholders in a file, or in every text file in a folder.
+fn fill_in(path: &Path, values: &[(&str, String)]) -> Result<()> {
+    let kind = path.symlink_metadata().doing("read", path)?.file_type();
+    if kind.is_dir() {
+        for entry in fs::read_dir(path).doing("read", path)? {
+            fill_in(&entry.doing("read", path)?.path(), values)?;
+        }
+    } else if kind.is_file()
+        && let Ok(text) = fs::read_to_string(path)
+        && text.contains("@DONBURI_")
+    {
+        let filled = values
+            .iter()
+            .fold(text, |t, (name, value)| t.replace(name, value));
+        fs::write(path, filled).doing("write", path)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn read_toml<T: for<'a> Deserialize<'a>>(path: &Path) -> Result<Option<T>> {
+    match fs::read_to_string(path) {
+        Ok(text) => toml::from_str(&text)
+            .map(Some)
+            .map_err(|e| Error::new(format!("{} is damaged: {e}", path.display()))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e).doing("read", path),
+    }
+}
+
+/// Writes a file so that after a crash it is either the old one or the new one, never a mix.
+pub(crate) fn write_toml(path: &Path, value: &impl Serialize) -> Result<()> {
+    let text = toml::to_string_pretty(value)
+        .map_err(|e| Error::new(format!("cannot write {}: {e}", path.display())))?;
+    let dir = path.parent().expect("records are in a folder");
+    fs::create_dir_all(dir).doing("create", dir)?;
+    let new = path.with_extension("new");
+    let mut file = File::create(&new).doing("write", &new)?;
+    file.write_all(text.as_bytes())
+        .and_then(|()| file.sync_all())
+        .doing("write", &new)?;
+    fs::rename(&new, path).doing("write", path)?;
+    File::open(dir)
+        .and_then(|d| d.sync_all())
+        .doing("save", dir)
+}
