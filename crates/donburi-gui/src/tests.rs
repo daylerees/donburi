@@ -11,7 +11,7 @@ use iced::Size;
 use iced_test::Simulator;
 
 use crate::{
-    app::{App, Browse, Effect, Field, Go, Message, Page, Picture, Tab},
+    app::{App, Before, Browse, Effect, Field, Go, Kind, Message, Page, Picture, Tab},
     jobs::{Done, Job, Shelf},
 };
 
@@ -639,6 +639,55 @@ fn colours_fade_into_each_other() {
     std::thread::sleep(Duration::from_millis(600));
     let _ = app.update(Message::Mode(Mode::Dark));
     assert!(ground(&app) > 0.85);
+}
+
+#[test]
+fn pages_turn_into_each_other() {
+    use std::time::{Duration, Instant};
+    let picture = || {
+        let handle = iced::widget::image::Handle::from_rgba(1, 1, vec![0u8; 4]);
+        Some(Before::new(handle, None))
+    };
+    let mut app = App::new(Paths::under(Path::new("/nowhere")));
+    // The page stays until there is a picture of it, and what comes meanwhile waits its turn.
+    let _ = app.update(Message::Go(Go::Import));
+    let _ = app.update(Message::Field("typed".into()));
+    assert!(matches!(app.page, Page::Home) && app.field.is_empty());
+    let _ = app.update(Message::Before(1, picture()));
+    assert!(matches!(app.page, Page::Import) && app.field == "typed");
+    let begun = Instant::now();
+    let seen = |app: &App| app.before().map_or(0.0, |(_, seen)| seen);
+    assert!(seen(&app) > 0.9 && app.page_shown() >= 1.0);
+    let mut last = 1.0;
+    for ms in (20..=320).step_by(20) {
+        let _ = app.update(Message::Frame(begun + Duration::from_millis(ms)));
+        assert!(seen(&app) <= last && last - seen(&app) < 0.2, "{ms}");
+        last = seen(&app);
+    }
+    assert!(last <= 0.0 && app.page_shown() >= 1.0);
+    // However long the first drawing takes, it does not jump.
+    let _ = app.update(Message::Go(Go::New));
+    let _ = app.update(Message::Before(2, picture()));
+    let late = Instant::now() + Duration::from_secs(1);
+    let _ = app.update(Message::Frame(late));
+    assert!(seen(&app) > 0.9);
+    // Without a picture it goes on too, and one that is late changes nothing.
+    let _ = app.update(Message::Go(Go::Import));
+    let _ = app.update(Message::Before(3, None));
+    assert!(matches!(app.page, Page::Import) && app.before().is_none());
+    let _ = app.update(Message::Before(3, picture()));
+    assert!(app.before().is_none());
+    // Nothing fades when the page stays.
+    let _ = app.update(Message::Go(Go::Import));
+    let _ = app.update(Message::Before(4, picture()));
+    assert!(app.before().is_none());
+    // Who wants no movement does not wait.
+    let _ = app.step(Message::Done(
+        Box::new(Ok(Done::Motion(false))),
+        Kind::Quiet,
+    ));
+    let _ = app.update(Message::Back);
+    assert!(matches!(app.page, Page::Home));
 }
 
 /// A pantry with many rices, each with a picture.

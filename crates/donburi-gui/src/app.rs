@@ -17,7 +17,7 @@ use donburi_core::{
     switch::{Change, Desktop, Status},
     update::Update,
 };
-use iced::futures::TryFutureExt;
+use iced::futures::{TryFutureExt, channel::oneshot};
 use iced::{
     Color, Subscription, Task, Theme, clipboard, event, keyboard, system,
     theme::{Mode, Palette},
@@ -45,6 +45,13 @@ pub const CARDS: usize = 24;
 const FADE: Duration = Duration::from_millis(220);
 /// How long the window's colours, and the picture at the top, take to change into others.
 const CHANGE: Duration = Duration::from_millis(550);
+/// How long one page takes to turn into another.
+const CROSS: Duration = Duration::from_millis(280);
+/// The most of that which passes from one drawing to the next. The first drawing of a page can take
+/// long, and that must not make it jump.
+const BEAT: Duration = Duration::from_millis(24);
+/// How long a new page waits for the picture of the one before.
+const PICTURE: Duration = Duration::from_millis(150);
 /// Cards appear one after another, up to this many.
 const STEP: Duration = Duration::from_millis(45);
 const LAST: u32 = 11;
@@ -249,6 +256,23 @@ impl Notice {
     }
 }
 
+/// The window as it was, which the next page is seen through.
+#[derive(Clone)]
+pub struct Before {
+    handle: Handle,
+    /// Keeps it on the graphics card, so that it is there from the first moment.
+    _kept: Option<Allocation>,
+}
+
+impl Before {
+    pub fn new(handle: Handle, kept: Option<Allocation>) -> Self {
+        Before {
+            handle,
+            _kept: kept,
+        }
+    }
+}
+
 pub struct App {
     pub paths: Paths,
     pub items: Vec<Item>,
@@ -313,6 +337,11 @@ pub struct App {
     /// When the page, and the dialog on it, were opened.
     turned: Option<Instant>,
     opened: Option<Instant>,
+    /// What waits until there is a picture of the page that it may leave, in order.
+    held: Option<Vec<Message>>,
+    /// Counts those pictures, so that one that comes too late is not used.
+    turns: usize,
+    before: Option<(Before, Duration)>,
     /// The colour the window has, the one it had, and since when.
     tint: (Palette, Palette, Option<Instant>),
     /// The environment that was looked at before, while the next one's picture covers it.
@@ -325,6 +354,8 @@ pub struct App {
 pub enum Message {
     /// The next picture of something that moves.
     Frame(Instant),
+    /// The picture of the window as it is, by its number, or that there is none.
+    Before(usize, Option<Before>),
     Want(Want),
     Uploaded((String, String), Handle, Option<Allocation>),
     /// The end of the cards is near.
@@ -433,6 +464,39 @@ fn today() -> usize {
     since.map_or(0, |s| usize::try_from(s.as_secs() / 86_400).unwrap_or(0))
 }
 
+/// Whether this can lead to another page.
+fn may_turn(message: &Message) -> bool {
+    matches!(
+        message,
+        Message::Go(_)
+            | Message::Choose(_)
+            | Message::Look(_)
+            | Message::Back
+            | Message::Escape
+            | Message::Done(_, Kind::Asked)
+    )
+}
+
+/// Takes a picture of the window. The answer comes in any case, and soon.
+fn photograph(turn: usize) -> Task<Message> {
+    let picture = window::oldest()
+        .and_then(window::screenshot)
+        .then(|shot| {
+            let handle = Handle::from_rgba(shot.size.width, shot.size.height, shot.rgba);
+            let of = handle.clone();
+            image::allocate(handle).map(move |kept| Before::new(of.clone(), kept.ok()))
+        })
+        .collect()
+        .map(move |all| Message::Before(turn, all.into_iter().next()));
+    let (send, late) = oneshot::channel();
+    std::thread::spawn(move || {
+        std::thread::sleep(PICTURE);
+        let _ = send.send(());
+    });
+    let late = Task::perform(late, move |_| Message::Before(turn, None));
+    Task::batch([picture, late])
+}
+
 impl App {
     pub fn new(paths: Paths) -> Self {
         let now = Instant::now();
@@ -481,6 +545,9 @@ impl App {
             born: now,
             turned: None,
             opened: None,
+            held: None,
+            turns: 0,
+            before: None,
             tint: (blue, blue, None),
             left: None,
             pantry_at: 0.0,
@@ -529,7 +596,18 @@ impl App {
         Some((item, shown))
     }
 
+    /// The page before, and how much of it is still seen.
+    pub fn before(&self) -> Option<(&Handle, f32)> {
+        let (before, gone) = self.before.as_ref()?;
+        let part = gone.as_secs_f32() / CROSS.as_secs_f32();
+        (part < 1.0).then_some((&before.handle, 1.0 - part * part * (3.0 - 2.0 * part)))
+    }
+
     pub fn page_shown(&self) -> f32 {
+        // It is all there already, below the page before.
+        if self.before.is_some() {
+            return 1.0;
+        }
         self.shown(self.turned)
     }
 
@@ -580,6 +658,7 @@ impl App {
                     .notice
                     .as_ref()
                     .is_some_and(|n| n.passes() || self.notice_shown(n) < 1.0)
+                || self.before.is_some()
                 || new(self.turned)
                 || new(self.opened)
                 || self.changed(self.tint.2) < 1.0
@@ -702,13 +781,54 @@ impl App {
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
         if let Message::Frame(now) = message {
+            let beat = now.saturating_duration_since(self.now).min(BEAT);
             self.now = now;
+            if let Some((_, gone)) = &mut self.before {
+                *gone += beat;
+            }
+            if self.before().is_none() {
+                self.before = None;
+            }
             let over = |n: &Notice| self.stays(n).is_some_and(|left| left <= 0.0);
             if self.notice.as_ref().is_some_and(over) {
                 self.notice = None;
             }
             return Task::none();
         }
+        if let Message::Before(turn, before) = message {
+            return self.go_on(turn, before);
+        }
+        if let Some(held) = &mut self.held {
+            held.push(message);
+            return Task::none();
+        }
+        if !self.still && may_turn(&message) {
+            self.held = Some(vec![message]);
+            self.turns += 1;
+            return photograph(self.turns);
+        }
+        self.apply(message)
+    }
+
+    /// Does what waited for the picture of the page before.
+    fn go_on(&mut self, turn: usize, before: Option<Before>) -> Task<Message> {
+        if turn != self.turns {
+            return Task::none();
+        }
+        let Some(held) = self.held.take() else {
+            return Task::none();
+        };
+        let (place, dialog) = (self.place(), self.page.is_dialog());
+        let tasks: Vec<_> = held.into_iter().map(|m| self.apply(m)).collect();
+        // A dialog appears by itself, above the page that it is about.
+        let closed = dialog && !self.page.is_dialog();
+        if place != self.place() || closed {
+            self.before = before.map(|b| (b, Duration::ZERO));
+        }
+        Task::batch(tasks)
+    }
+
+    fn apply(&mut self, message: Message) -> Task<Message> {
         let before = self.place();
         let known = self.mode_known;
         let (dialog, review) = (
@@ -1006,7 +1126,7 @@ impl App {
     /// Changes the state, and returns what else must happen.
     pub fn step(&mut self, message: Message) -> Vec<Effect> {
         match message {
-            Message::Frame(_) => {}
+            Message::Frame(_) | Message::Before(..) => {}
             Message::Want(want) => return self.want(want),
             Message::Uploaded(key, handle, kept) => {
                 let picture = Picture::Ready(handle, Instant::now(), kept);

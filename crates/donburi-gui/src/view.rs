@@ -11,9 +11,9 @@ mod review;
 
 use donburi_core::{pantry::News, switch::Desktop};
 use iced::{
-    Center, Fill,
+    Center, ContentFit, Fill,
     widget::{
-        button, column, container, mouse_area, opaque, row, scrollable, space, stack, text,
+        button, column, container, image, mouse_area, opaque, row, scrollable, space, stack, text,
         text::Wrapping,
     },
 };
@@ -127,7 +127,20 @@ impl App {
         // Always the same layers, so that nothing below forgets where it was.
         let dialog = self.dialog().unwrap_or_else(|| space().into());
         let zoomed = self.zoomed().unwrap_or_else(|| space().into());
-        stack![row![self.sidebar(), main], dialog, zoomed].into()
+        // The page before lies above it all and goes away. The mouse does not feel it.
+        let before = self.before().map_or_else(
+            || space().into(),
+            |(handle, seen)| {
+                let picture = image(handle.clone()).width(Fill).height(Fill);
+                View::from(
+                    picture
+                        .content_fit(ContentFit::Fill)
+                        .filter_method(image::FilterMethod::Nearest)
+                        .opacity(seen),
+                )
+            },
+        );
+        stack![row![self.sidebar(), main], dialog, zoomed, before].into()
     }
 
     /// A line along the top for as long as something is being done.
