@@ -15,6 +15,16 @@ cargo run -p donburi -- adapters niri                 # what Donburi knows about
 cargo run -p donburi -- schema manifest               # JSON Schema for editors
 ```
 
+`cargo run -p donburi -- launcher` adds the window to your app launcher.
+
+## Sharing
+
+```sh
+donburi details quiet-forest --title "Loud Forest" --license MIT   # what people see
+donburi screenshot quiet-forest        # a picture of it, while it is in use
+donburi export quiet-forest            # a .rice file, after a search for private things
+```
+
 ## Sessions
 
 Each environment is its own desktop on the login screen. Your normal desktop is left alone.

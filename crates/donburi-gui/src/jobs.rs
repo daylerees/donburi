@@ -7,9 +7,11 @@ use donburi_core::{
     check,
     common::{Role, Start},
     convert::{self, Options},
+    details::{self, Details},
     export::{self, Draft},
     manifest::Manifest,
     packages::{self, Needs},
+    photo,
     privacy::Identity,
     session,
     source::{self, Package, Review},
@@ -39,6 +41,8 @@ pub struct Item {
     pub env: Env,
     pub compositor: String,
     pub parts: Vec<Part>,
+    /// What a public listing would still need.
+    pub missing: Vec<String>,
 }
 
 /// Something found in a folder, `.rice` file or repository, and not imported yet.
@@ -60,7 +64,7 @@ pub struct Programs {
 #[derive(Clone)]
 pub enum Job {
     Load,
-    Picture(Env),
+    Picture(Env, String),
     Programs(Env),
     Fetch {
         from: String,
@@ -87,6 +91,15 @@ pub enum Job {
         on: bool,
     },
     Remove(Env),
+    Details {
+        env: Env,
+        to: Details,
+        alts: Vec<(String, String)>,
+    },
+    AddPicture(Env, PathBuf),
+    /// Takes a picture of the screen after a few seconds.
+    Photograph(Env),
+    RemovePicture(Env, String),
     /// Keep its programs from starting by themselves on the normal desktop, or let them again.
     Isolate {
         env: Env,
@@ -101,7 +114,8 @@ pub enum Job {
 #[derive(Clone)]
 pub enum Done {
     Loaded(Vec<Item>, Status),
-    Picture(String, Option<Handle>),
+    /// Environment, file, and the picture if it can be shown.
+    Picture(String, String, Option<Handle>),
     /// Nothing if this distribution is not known.
     Programs(String, Option<Arc<Programs>>),
     Fetched(Arc<Found>),
@@ -115,6 +129,9 @@ pub enum Done {
     Switched(Desktop),
     Toggled,
     Isolated,
+    Detailed,
+    /// A picture was added or removed.
+    Pictured,
     Removed,
     Login(Vec<String>),
     Recovered,
@@ -129,7 +146,27 @@ impl Job {
                 let items = store.list()?.into_iter().map(item).collect();
                 Done::Loaded(items, switch::status(paths)?)
             }
-            Job::Picture(env) => Done::Picture(env.id().into(), picture(&env)),
+            Job::Picture(env, file) => {
+                let shown = picture(&env, &file);
+                Done::Picture(env.id().into(), file, shown)
+            }
+            Job::Details { env, to, alts } => {
+                details::save(&store, &env, &to, &alts)?;
+                Done::Detailed
+            }
+            Job::AddPicture(env, file) => {
+                details::add_picture(&store, &env, &file, "")?;
+                Done::Pictured
+            }
+            Job::Photograph(env) => {
+                std::thread::sleep(std::time::Duration::from_secs(5));
+                photo::add(&store, &env, "")?;
+                Done::Pictured
+            }
+            Job::RemovePicture(env, file) => {
+                details::remove_picture(&store, &env, &file)?;
+                Done::Pictured
+            }
             Job::Programs(env) => {
                 let programs = match packages::distro() {
                     Some(distro) => {
@@ -295,16 +332,16 @@ fn item(env: Env) -> Item {
         .get(id)
         .map_or_else(|| id.clone(), |a| a.tool.name.clone());
     Item {
+        missing: details::missing(&env),
         env,
         compositor,
         parts,
     }
 }
 
-/// The package's first screenshot, made small enough to draw quickly.
-fn picture(env: &Env) -> Option<Handle> {
+/// One of the package's screenshots, made small enough to draw quickly.
+fn picture(env: &Env, file: &str) -> Option<Handle> {
     let package = env.dir.join("package").canonicalize().ok()?;
-    let file = &env.manifest.package.previews.first()?.file;
     let file = package.join(file).canonicalize().ok()?;
     if !file.starts_with(&package) {
         return None;

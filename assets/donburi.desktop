@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Donburi
+GenericName=Desktop Environments
+Comment=Switch, build and share complete desktop environments
+Exec=donburi-gui
+Icon=donburi
+Terminal=false
+Categories=Settings;DesktopSettings;
+Keywords=rice;dotfiles;theme;desktop;session;
+StartupNotify=true
+StartupWMClass=donburi

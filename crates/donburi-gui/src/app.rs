@@ -1,8 +1,9 @@
 //! What the window shows, and what happens when something is pressed.
 
-use std::{path::PathBuf, sync::Arc};
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 
 use donburi_core::{
+    details::{self, Details},
     export::Draft,
     store::{Env, Error, Paths},
     switch::{Change, Desktop, Status},
@@ -31,9 +32,88 @@ pub enum Page {
     Review(Arc<Found>),
     Create,
     Export,
+    Details,
     Use(Desktop, Vec<Change>),
     Login(Vec<String>),
     Remove,
+}
+
+/// The details page as typed, saved only when asked.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Form {
+    pub name: String,
+    pub version: String,
+    pub summary: String,
+    pub authors: String,
+    pub license: String,
+    pub tags: String,
+    pub homepage: String,
+    pub repository: String,
+    /// Pictures by file, with their descriptions.
+    pub alts: Vec<(String, String)>,
+}
+
+impl Form {
+    fn of(env: &Env) -> Self {
+        let d = Details::of(env);
+        let pictures = env.manifest.package.previews.iter();
+        Form {
+            name: d.name,
+            version: d.version,
+            summary: d.summary,
+            authors: d.authors.join(", "),
+            license: d.license,
+            tags: d.tags.join(", "),
+            homepage: d.homepage,
+            repository: d.repository,
+            alts: pictures.map(|p| (p.file.clone(), p.alt.clone())).collect(),
+        }
+    }
+
+    fn details(&self) -> Details {
+        Details {
+            name: self.name.clone(),
+            version: self.version.clone(),
+            summary: self.summary.clone(),
+            authors: details::split(&self.authors),
+            license: self.license.clone(),
+            tags: details::split(&self.tags),
+            homepage: self.homepage.clone(),
+            repository: self.repository.clone(),
+        }
+    }
+
+    fn set(&mut self, field: Field, text: String) {
+        let place = match field {
+            Field::Name => &mut self.name,
+            Field::Version => &mut self.version,
+            Field::Summary => &mut self.summary,
+            Field::Authors => &mut self.authors,
+            Field::License => &mut self.license,
+            Field::Tags => &mut self.tags,
+            Field::Homepage => &mut self.homepage,
+            Field::Repository => &mut self.repository,
+            Field::Picture(n) => match self.alts.get_mut(n) {
+                Some((_, alt)) => alt,
+                None => return,
+            },
+        };
+        *place = text;
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Field {
+    Name,
+    Version,
+    Summary,
+    Authors,
+    License,
+    Tags,
+    Homepage,
+    Repository,
+    /// The description of a picture, by its place in the list.
+    Picture(usize),
 }
 
 /// A result to tell the user about, until the next thing they do.
@@ -49,7 +129,9 @@ pub struct App {
     pub status: Option<Status>,
     pub chosen: Option<String>,
     pub page: Page,
-    pub picture: Option<(String, Option<Handle>)>,
+    /// By environment and file. Without a handle if it cannot be shown.
+    pub pictures: BTreeMap<(String, String), Option<Handle>>,
+    pub form: Form,
     pub programs: Option<(String, Option<Arc<Programs>>)>,
     /// What is being done, while buttons that change something are off.
     pub busy: Option<&'static str>,
@@ -70,6 +152,11 @@ pub enum Message {
     Choose(String),
     Go(Go),
     Back,
+    /// The Escape key, which must not throw away what was typed.
+    Escape,
+    Edit(Field, String),
+    Photograph,
+    RemovePicture(String),
     Field(String),
     /// Goes ahead with the page: fetch, import, make, write, switch or remove.
     Submit,
@@ -95,6 +182,7 @@ pub enum Go {
     Import,
     Create,
     Export,
+    Details,
     Use,
     Off,
     Login,
@@ -106,6 +194,7 @@ pub enum Browse {
     Folder,
     Rice,
     Save,
+    Picture,
 }
 
 /// Whether the user is waiting for a job.
@@ -130,7 +219,8 @@ impl App {
             status: None,
             chosen: None,
             page: Page::Home,
-            picture: None,
+            pictures: BTreeMap::new(),
+            form: Form::default(),
             programs: None,
             busy: None,
             notice: None,
@@ -162,7 +252,7 @@ impl App {
                 iced::Event::Keyboard(keyboard::Event::KeyPressed {
                     key: keyboard::Key::Named(keyboard::key::Named::Escape),
                     ..
-                }) => Some(Message::Back),
+                }) => Some(Message::Escape),
                 _ => None,
             }),
         ])
@@ -204,6 +294,12 @@ impl App {
                             Browse::Rice => {
                                 dialog
                                     .add_filter("Donburi package", &["rice"])
+                                    .pick_file()
+                                    .await
+                            }
+                            Browse::Picture => {
+                                dialog
+                                    .add_filter("Pictures", &["png", "jpg", "jpeg", "webp"])
                                     .pick_file()
                                     .await
                             }
@@ -276,11 +372,34 @@ impl App {
             Box::new(Job::Programs(env.clone())),
             Kind::Quiet,
         )];
-        let have = self.picture.as_ref().is_some_and(|(id, _)| id == env.id());
-        if !have && !env.manifest.package.previews.is_empty() {
-            out.push(Effect::Run(Box::new(Job::Picture(env)), Kind::Quiet));
+        // The first is shown with the environment, and the others where they are edited.
+        let all = if matches!(self.page, Page::Details) {
+            usize::MAX
+        } else {
+            1
+        };
+        for p in env.manifest.package.previews.iter().take(all) {
+            let key = (env.id().to_owned(), p.file.clone());
+            if !self.pictures.contains_key(&key) {
+                let job = Job::Picture(env.clone(), key.1);
+                out.push(Effect::Run(Box::new(job), Kind::Quiet));
+            }
         }
         out
+    }
+
+    /// Whether the details page has changes that were not saved. Says so if it does.
+    fn unsaved(&mut self) -> bool {
+        let changed = matches!(self.page, Page::Details)
+            && self.env().is_some_and(|env| Form::of(&env) != self.form);
+        if changed {
+            self.notice = Some(Notice {
+                bad: true,
+                title: "Your changes are not saved".into(),
+                lines: vec!["Press Save, or Cancel to drop them.".into()],
+            });
+        }
+        changed
     }
 
     fn fetch(&mut self, compositor: Option<String>) -> Vec<Effect> {
@@ -318,7 +437,7 @@ impl App {
     pub fn step(&mut self, message: Message) -> Vec<Effect> {
         match message {
             Message::Choose(id) => {
-                if self.busy.is_some() {
+                if self.busy.is_some() || self.unsaved() {
                     return Vec::new();
                 }
                 self.home();
@@ -331,6 +450,25 @@ impl App {
                 if self.busy.is_none() {
                     self.home();
                     self.notice = None;
+                }
+            }
+            Message::Escape => {
+                if self.busy.is_none() && !self.unsaved() {
+                    self.home();
+                    self.notice = None;
+                }
+            }
+            Message::Edit(field, text) => self.form.set(field, text),
+            Message::Photograph => {
+                if let Some(env) = self.env() {
+                    return self.ask("Taking the picture in 5 seconds", Job::Photograph(env));
+                }
+            }
+            Message::RemovePicture(file) => {
+                if let Some(env) = self.env() {
+                    // Another may get the same name later.
+                    self.pictures.remove(&(env.id().to_owned(), file.clone()));
+                    return self.ask("Removing the picture", Job::RemovePicture(env, file));
                 }
             }
             Message::Field(text) => {
@@ -375,6 +513,10 @@ impl App {
             }
             Message::Browse(what) => return vec![Effect::Browse(what)],
             Message::Browsed(path) => {
+                if let (Page::Details, Some(path), Some(env)) = (&self.page, &path, self.env()) {
+                    let job = Job::AddPicture(env, path.clone());
+                    return self.ask("Adding the picture", job);
+                }
                 if let Some(path) = path {
                     self.field = path.display().to_string();
                     self.choices.clear();
@@ -404,7 +546,7 @@ impl App {
     }
 
     fn go(&mut self, to: Go) -> Vec<Effect> {
-        if self.busy.is_some() {
+        if self.busy.is_some() || self.unsaved() {
             return Vec::new();
         }
         self.home();
@@ -421,6 +563,11 @@ impl App {
                 );
             }
             (Go::Login, Some(env)) => return self.ask("Making the entry", Job::Login(env)),
+            (Go::Details, Some(env)) => {
+                self.form = Form::of(&env);
+                self.page = Page::Details;
+                return self.choose(Some(env.id().to_owned()));
+            }
             (Go::Remove, Some(_)) => self.page = Page::Remove,
             (Go::Export, Some(env)) => {
                 self.page = Page::Export;
@@ -458,6 +605,17 @@ impl App {
                 let job = Job::Switch(to.clone());
                 self.ask("Switching", job)
             }
+            Page::Details => match self.env() {
+                Some(env) => {
+                    let job = Job::Details {
+                        env,
+                        to: self.form.details(),
+                        alts: self.form.alts.clone(),
+                    };
+                    self.ask("Saving", job)
+                }
+                None => Vec::new(),
+            },
             Page::Remove => match self.env() {
                 Some(env) => self.ask("Removing", Job::Remove(env)),
                 None => Vec::new(),
@@ -473,6 +631,18 @@ impl App {
                 .draft
                 .as_ref()
                 .is_some_and(|d| d.search.findings.is_empty() || self.private_is_fine)
+    }
+
+    /// Follows pictures that were added or removed, without touching what was typed.
+    fn match_pictures(&mut self) {
+        if let (Page::Details, Some(env)) = (&self.page, self.env()) {
+            let old = std::mem::take(&mut self.form.alts);
+            self.form.alts = Form::of(&env)
+                .alts
+                .into_iter()
+                .map(|new| old.iter().find(|o| o.0 == new.0).cloned().unwrap_or(new))
+                .collect();
+        }
     }
 
     fn failed(&mut self, error: &Error) {
@@ -512,10 +682,12 @@ impl App {
                     .filter(known)
                     .or(current.filter(known))
                     .or(self.items.first().map(|i| i.env.id().to_owned()));
+                self.chosen = id.clone();
+                self.match_pictures();
                 self.choose(id)
             }
-            Done::Picture(id, handle) => {
-                self.picture = Some((id, handle));
+            Done::Picture(id, file, handle) => {
+                self.pictures.insert((id, file), handle);
                 Vec::new()
             }
             Done::Programs(id, programs) => {
@@ -563,9 +735,15 @@ impl App {
                 }
                 reload()
             }
-            Done::Isolated => reload(),
+            Done::Isolated | Done::Pictured => reload(),
+            Done::Detailed => {
+                self.home();
+                self.tell("Saved", Vec::new());
+                reload()
+            }
             Done::Removed => {
                 self.home();
+                self.pictures.clear();
                 self.chosen = None;
                 self.tell("Removed", Vec::new());
                 reload()

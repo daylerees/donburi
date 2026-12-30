@@ -2,6 +2,7 @@
 
 use donburi_core::{
     activation::{SelfStarter, State},
+    details::LICENSES,
     packages::Need,
     switch::{Change, Desktop},
 };
@@ -14,7 +15,7 @@ use iced::{
 };
 
 use crate::{
-    app::{App, Browse, FIELD, Go, Message, Notice, PAGE, Page},
+    app::{App, Browse, FIELD, Field, Go, Message, Notice, PAGE, Page},
     art::Desk,
     jobs::{Found, Item, Part},
     style::{self, GAP},
@@ -128,6 +129,7 @@ impl App {
             Page::Review(found) => self.review(found),
             Page::Create => self.create(),
             Page::Export => self.export(),
+            Page::Details => self.edit(),
             Page::Use(to, changes) => self.confirm_use(to, changes),
             Page::Login(commands) => self.login(commands),
             Page::Remove => self.confirm_remove(),
@@ -351,6 +353,11 @@ impl App {
             ),
             press("Use on this desktop", style::plain_button, use_here),
             press(
+                "Edit details",
+                style::plain_button,
+                self.free(Message::Go(Go::Details))
+            ),
+            press(
                 "Export",
                 style::plain_button,
                 self.free(Message::Go(Go::Export))
@@ -387,13 +394,14 @@ impl App {
         .into()
     }
 
+    fn picture(&self, id: &str, file: &str) -> Option<image::Handle> {
+        let key = (id.to_owned(), file.to_owned());
+        self.pictures.get(&key).cloned().flatten()
+    }
+
     fn preview<'a>(&'a self, item: &'a Item) -> View<'a> {
-        let shown = self
-            .picture
-            .as_ref()
-            .filter(|(id, _)| id == item.env.id())
-            .and_then(|(_, handle)| handle.clone());
         let first = item.env.manifest.package.previews.first();
+        let shown = first.and_then(|p| self.picture(item.env.id(), &p.file));
         match (shown, first) {
             (Some(handle), Some(p)) => {
                 column![image(handle).width(Fill), small(&*p.alt)].spacing(6)
@@ -682,6 +690,122 @@ impl App {
             self.answers("Make the copy", style::main_button, ready),
         ]
         .spacing(16)
+        .into()
+    }
+
+    /// One line of the details page.
+    fn line<'a>(&'a self, name: &'a str, hint: &'a str, now: &'a str, field: Field) -> View<'a> {
+        let input = text_input(hint, now)
+            .on_input_maybe(
+                self.busy
+                    .is_none()
+                    .then_some(move |text| Message::Edit(field, text)),
+            )
+            .on_submit_maybe(self.free(Message::Submit))
+            .size(15)
+            .padding(10);
+        column![text(name).size(15), input].spacing(5).into()
+    }
+
+    fn edit(&self) -> View<'_> {
+        let Some(item) = self.item() else {
+            return space().into();
+        };
+        let f = &self.form;
+        let long = f.summary.chars().count();
+        let licenses = LICENSES.iter().map(|(id, means)| {
+            column![
+                press(
+                    id,
+                    style::plain_button,
+                    self.free(Message::Edit(Field::License, (*id).into()))
+                ),
+                small(*means)
+            ]
+            .spacing(3)
+            .width(178)
+            .into()
+        });
+        column![
+            title("Edit details"),
+            small("This is what people see when you share it. It does not change how the desktop looks."),
+            self.line("Name", "Quiet Forest", &f.name, Field::Name),
+            column![
+                self.line("Summary", "One sentence about the desktop", &f.summary, Field::Summary),
+                (long > 120).then(|| {
+                    text(format!("{long} characters. Lists show the first 120."))
+                        .size(13)
+                        .style(style::bad)
+                }),
+            ]
+            .spacing(5),
+            self.pictures(item),
+            row![
+                self.line("Version", "1.0.0", &f.version, Field::Version),
+                self.line("Authors", "Names or handles, with commas between", &f.authors, Field::Authors),
+            ]
+            .spacing(GAP),
+            small("Raise the version each time you share a change. Author names are public."),
+            column![
+                self.line("Licence", "None, so others may not reuse it", &f.license, Field::License),
+                row(licenses).spacing(8).wrap(),
+                small("Choose one only for work that is yours. If parts are from someone else, keep their licence."),
+            ]
+            .spacing(8),
+            self.line("Words for searching", "minimal, dark, green", &f.tags, Field::Tags),
+            self.line("Web page", "https://", &f.homepage, Field::Homepage),
+            self.line("Source files", "https://", &f.repository, Field::Repository),
+            self.answers("Save", style::main_button, true),
+            list("Needed before it can be listed publicly", &item.missing),
+        ]
+        .spacing(18)
+        .into()
+    }
+
+    fn pictures<'a>(&'a self, item: &'a Item) -> View<'a> {
+        let each = self.form.alts.iter().enumerate().map(|(n, (file, alt))| {
+            let shown: View<'_> = match self.picture(item.env.id(), file) {
+                Some(handle) => image(handle).width(150).into(),
+                None => container(small("Cannot be shown")).width(150).into(),
+            };
+            let remove = press(
+                "Remove",
+                style::plain_button,
+                self.free(Message::RemovePicture(file.clone())),
+            );
+            let words = self.line(
+                "What it shows, for people who cannot see it",
+                "",
+                alt,
+                Field::Picture(n),
+            );
+            panel(row![shown, column![words, remove].spacing(8)].spacing(GAP))
+        });
+        let running = self.in_use(item.env.id()).is_some();
+        let hint = if running {
+            "You have 5 seconds to show a workspace you like. Hide anything private first. The picture is of the whole screen."
+        } else {
+            "To take one here, log in to this environment first, and open Donburi in it."
+        };
+        column![
+            text("Pictures").size(15),
+            column(each).spacing(8),
+            row![
+                press(
+                    "Take a picture",
+                    style::plain_button,
+                    self.free(Message::Photograph).filter(|_| running)
+                ),
+                press(
+                    "Add a picture",
+                    style::plain_button,
+                    self.free(Message::Browse(Browse::Picture))
+                ),
+            ]
+            .spacing(8),
+            small(hint),
+        ]
+        .spacing(8)
         .into()
     }
 

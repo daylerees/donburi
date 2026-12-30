@@ -9,10 +9,11 @@ use donburi_core::{
     activation::{self, State},
     adapter, check,
     convert::{self, Options},
+    details::{self, Details},
     docs,
     export::{self, Draft},
     manifest::Manifest,
-    packages,
+    packages, photo,
     privacy::Identity,
     session,
     source::{self, Review},
@@ -109,6 +110,34 @@ enum Command {
         #[arg(long)]
         env: Option<String>,
     },
+    /// Show or change an environment's name, summary, licence and other listing details
+    Details {
+        name: String,
+        #[command(flatten)]
+        change: NewDetails,
+    },
+    /// Take a picture of the screen for an environment that is in use, or add one you have
+    Screenshot {
+        name: String,
+        /// Use this picture instead of taking one
+        #[arg(long)]
+        file: Option<PathBuf>,
+        /// What the picture shows, for people who cannot see it
+        #[arg(long, default_value = "")]
+        alt: String,
+        /// Seconds to wait before taking it
+        #[arg(long, default_value_t = 5)]
+        delay: u64,
+        /// Take this picture off the list, such as `previews/1.png`
+        #[arg(long, conflicts_with_all = ["file", "alt"])]
+        remove: Option<String>,
+    },
+    /// Add Donburi's window to your app launcher
+    Launcher {
+        /// Take it out again
+        #[arg(long)]
+        remove: bool,
+    },
     /// Stop an environment's programs from starting by themselves on your normal desktop
     Isolate {
         name: String,
@@ -147,6 +176,35 @@ enum Command {
         /// Adapter id, for example `niri`
         id: Option<String>,
     },
+}
+
+/// Leave an option out to keep it as it is. Give an empty text to remove an optional one
+#[derive(clap::Args)]
+struct NewDetails {
+    /// Name shown to people
+    #[arg(long)]
+    title: Option<String>,
+    /// Version, such as 1.2.0. Raise it for every release
+    #[arg(long)]
+    release: Option<String>,
+    /// One sentence about the desktop
+    #[arg(long)]
+    summary: Option<String>,
+    /// Public names of the authors, with commas between
+    #[arg(long)]
+    authors: Option<String>,
+    /// SPDX licence, such as MIT
+    #[arg(long)]
+    license: Option<String>,
+    /// Words for searching, with commas between
+    #[arg(long)]
+    tags: Option<String>,
+    /// Web page about it
+    #[arg(long)]
+    homepage: Option<String>,
+    /// Address of its source files
+    #[arg(long)]
+    repository: Option<String>,
 }
 
 /// For files that have no donburi.toml
@@ -448,6 +506,82 @@ fn manage(command: Command) -> Result<String, Error> {
         },
         Command::Enable { component, env } => set_enabled(&paths, &store, &component, env, true)?,
         Command::Disable { component, env } => set_enabled(&paths, &store, &component, env, false)?,
+        Command::Details { name, change } => {
+            let env = store.find(&name)?;
+            let old = Details::of(&env);
+            let words = |new: Option<String>, old: &Vec<String>| {
+                new.map_or_else(|| old.clone(), |t| details::split(&t))
+            };
+            let new = Details {
+                name: change.title.unwrap_or(old.name.clone()),
+                version: change.release.unwrap_or(old.version.clone()),
+                summary: change.summary.unwrap_or(old.summary.clone()),
+                authors: words(change.authors, &old.authors),
+                license: change.license.unwrap_or(old.license.clone()),
+                tags: words(change.tags, &old.tags),
+                homepage: change.homepage.unwrap_or(old.homepage.clone()),
+                repository: change.repository.unwrap_or(old.repository.clone()),
+            };
+            if new == old {
+                describe_details(&env)
+            } else {
+                describe_details(&details::save(&store, &env, &new, &[])?)
+            }
+        }
+        Command::Screenshot {
+            name,
+            remove: Some(file),
+            ..
+        } => describe_details(&details::remove_picture(
+            &store,
+            &store.find(&name)?,
+            &file,
+        )?),
+        Command::Screenshot {
+            name,
+            file: Some(file),
+            alt,
+            ..
+        } => describe_details(&details::add_picture(
+            &store,
+            &store.find(&name)?,
+            &file,
+            &alt,
+        )?),
+        Command::Screenshot {
+            name, alt, delay, ..
+        } => {
+            let env = store.find(&name)?;
+            let current = switch::status(&paths)?.current;
+            let used = matches!(&current, Desktop::Environment(id) | Desktop::Session(id) if id == env.id());
+            if !used {
+                return Err(Error::new(format!(
+                    "`{}` is not in use, so the picture would show another desktop. Start it first, or add a picture you have with --file",
+                    env.id()
+                )));
+            }
+            println!("Taking the picture in {delay} seconds. Hide anything private");
+            std::thread::sleep(std::time::Duration::from_secs(delay));
+            describe_details(&photo::add(&store, &env, &alt)?)
+        }
+        Command::Launcher { remove: true } => if details::remove_launcher(&paths)? {
+            "Donburi is no longer in your app launcher\n"
+        } else {
+            "Donburi was not in your app launcher\n"
+        }
+        .into(),
+        Command::Launcher { remove: false } => {
+            let window = this()?.with_file_name("donburi-gui");
+            if !window.is_file() {
+                return Err(Error::new(format!("{} is not there", window.display())));
+            }
+            let entry = details::add_launcher(&paths, &window)?;
+            format!(
+                "Made {}\nIt opens {}. Run this again if you move it\n",
+                entry.display(),
+                window.display()
+            )
+        }
         Command::Isolate { name, undo: false } => {
             let env = store.find(&name)?;
             let stopped = activation::isolate(&store, &env)?;
@@ -543,6 +677,30 @@ fn describe_package(m: &Manifest, r: &Review, notes: &[String]) -> String {
         list("Scripts it contains", &r.scripts),
         list("Warnings", &r.warnings),
         list("To know", notes),
+    )
+}
+
+fn describe_details(env: &Env) -> String {
+    let p = &env.manifest.package;
+    let none = || "(none)".to_owned();
+    let words = |w: &Vec<String>| if w.is_empty() { none() } else { w.join(", ") };
+    let pictures: Vec<_> = p
+        .previews
+        .iter()
+        .map(|p| format!("{}: {}", p.file, p.alt))
+        .collect();
+    format!(
+        "Name: {}\nVersion: {}\nSummary: {}\nAuthors: {}\nLicence: {}\nTags: {}\nHomepage: {}\nSource: {}\n{}{}",
+        p.name,
+        p.version,
+        p.summary,
+        words(&p.authors),
+        p.license.clone().unwrap_or_else(none),
+        words(&p.tags),
+        p.homepage.clone().unwrap_or_else(none),
+        p.repository.clone().unwrap_or_else(none),
+        list("Pictures", &pictures),
+        list("Needed to publish", &details::missing(env)),
     )
 }
 

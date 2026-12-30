@@ -11,7 +11,7 @@ use iced::Size;
 use iced_test::Simulator;
 
 use crate::{
-    app::{App, Browse, Effect, Message, Page},
+    app::{App, Browse, Effect, Field, Go, Message, Page},
     jobs::Job,
 };
 
@@ -204,6 +204,62 @@ fn programs_can_be_kept_off_the_normal_desktop() {
 }
 
 #[test]
+fn details_and_pictures_are_edited() {
+    let mut gui = Gui::with_example();
+    gui.click("Edit details");
+    assert!(gui.sees("Needed before it can be listed publicly"));
+    gui.send(Message::Edit(Field::Name, "Loud Forest".into()));
+    gui.click("GPL-3.0-or-later");
+    // A picture is added at once, and leaves what was typed alone.
+    let shot = gui.home.join("shot.png");
+    image::RgbaImage::new(30, 20).save(&shot).unwrap();
+    gui.click("Add a picture");
+    assert_eq!(gui.browsed, [Browse::Picture]);
+    gui.send(Message::Browsed(Some(shot)));
+    assert_eq!(gui.app.form.name, "Loud Forest");
+    assert_eq!(gui.app.form.alts.len(), 1);
+    assert!(gui.app.pictures.values().all(Option::is_some));
+    assert!(!gui.sees("Needed before it can be listed publicly"));
+    gui.send(Message::Edit(Field::Picture(0), "Trees".into()));
+    // Leaving by accident does not lose anything.
+    for message in [
+        Message::Escape,
+        Message::Go(Go::Import),
+        Message::Choose("donburi/quiet-forest".into()),
+    ] {
+        gui.send(message);
+        assert!(matches!(gui.app.page, Page::Details));
+    }
+    gui.click("Save");
+    let p = &gui.app.items[0].env.manifest.package;
+    assert_eq!(
+        (&*p.name, p.license.as_deref()),
+        ("Loud Forest", Some("GPL-3.0-or-later"))
+    );
+    assert_eq!(p.previews[0].alt, "Trees");
+    gui.click("Edit details");
+    gui.send(Message::Escape);
+    assert!(matches!(gui.app.page, Page::Home), "nothing was changed");
+    gui.click("Edit details");
+    gui.click("Remove");
+    assert!(
+        gui.app.form.alts.is_empty() && gui.app.items[0].env.manifest.package.previews.is_empty()
+    );
+}
+
+#[test]
+fn a_mistake_in_the_details_can_be_corrected() {
+    let mut gui = Gui::with_example();
+    gui.click("Edit details");
+    gui.send(Message::Edit(Field::Version, "one".into()));
+    gui.click("Save");
+    assert!(gui.app.notice.as_ref().is_some_and(|n| n.bad));
+    assert_eq!(gui.app.form.version, "one");
+    gui.click("Cancel");
+    assert_eq!(gui.app.items[0].env.manifest.package.version, "0.1.0");
+}
+
+#[test]
 fn removing_asks_first() {
     let mut gui = Gui::with_example();
     gui.click("Remove");
@@ -262,7 +318,7 @@ fn nothing_else_starts_while_something_is_being_done() {
     assert_eq!(first.len(), 1);
     for message in [
         Message::Toggle("waybar".into(), false),
-        Message::Go(crate::app::Go::Use),
+        Message::Go(Go::Use),
         Message::Submit,
         Message::Back,
         Message::Recover,
@@ -314,6 +370,6 @@ fn pictures_are_shown_and_broken_ones_are_not() {
         gui.click("Add it");
         assert_eq!(gui.app.chosen.as_ref(), Some(&id));
         assert_eq!(gui.sees("A green desktop"), good);
-        assert_eq!(gui.app.picture.as_ref().unwrap().1.is_some(), good);
+        assert_eq!(gui.app.pictures.values().last().unwrap().is_some(), good);
     }
 }

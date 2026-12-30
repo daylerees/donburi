@@ -49,6 +49,7 @@ start() { WAYLAND_DISPLAY=$outer setsid donburi session "$@" >~/session.log 2>&1
 running() { pgrep -x waybar && pgrep -x mako && [ "$(donburi status | head -1)" = "In use: $id" ]; }
 gone() { ! pgrep -x waybar && ! pgrep -x mako && ! pgrep -f session-started && ! kill -0 "$session"; }
 
+donburi screenshot "$id" --delay 0 2>&1 | grep -q "not in use" && ok "no screenshot of another desktop" || fail "took a picture of the wrong desktop"
 start "$id"
 wait_for "session and components start" running
 sleep 1
@@ -59,6 +60,8 @@ tr '\0' '\n' </proc/$(pgrep -x waybar)/environ | grep -qE '^(SWAYSOCK|NIRI_SOCKE
 override=/run/tester/dbus-1/services/org.freedesktop.Notifications.service
 [ -f $override ] && ok "other notification programs are held back" || fail "not held back"
 grep -qiE 'NIRI_SOCKET was not set|Is .* running' ~/.local/state/donburi/logs/waybar.log && fail "waybar cannot reach the compositor"
+inside=$(tr '\0' '\n' </proc/$(pgrep -x waybar)/environ | grep -E '^(WAYLAND_DISPLAY|SWAYSOCK|NIRI_SOCKET|HYPRLAND_INSTANCE_SIGNATURE)=')
+env $inside donburi screenshot "$id" --delay 0 --alt "A desktop" >/tmp/shot 2>&1 && file=$(ls ~/.local/share/donburi/envs/*/*/package/previews/1.png) && [ "$(stat -c %s "$file")" -gt 1000 ] && ok "a screenshot can be taken" || { cat /tmp/shot; fail "screenshot"; }
 donburi session "$id" 2>&1 | grep -q "already running" && ok "a second session is refused" || fail "second session"
 donburi off 2>&1 | grep -q "session is running" && ok "switching is refused during a session" || fail "switch in session"
 kill -TERM "$session"

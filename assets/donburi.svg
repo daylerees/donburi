@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- A rice bowl whose toppings are windows. -->
+  <g transform="rotate(-9 46 42)">
+    <rect x="28" y="22" width="36" height="38" rx="5" fill="#8fb996"/>
+    <rect x="33" y="28" width="16" height="4" rx="2" fill="#1b211d"/>
+    <rect x="33" y="36" width="25" height="4" rx="2" fill="#dfeadf"/>
+  </g>
+  <g transform="rotate(8 82 40)">
+    <rect x="64" y="16" width="36" height="46" rx="5" fill="#e98a6b"/>
+    <rect x="69" y="22" width="14" height="4" rx="2" fill="#4a1f14"/>
+    <rect x="69" y="30" width="25" height="4" rx="2" fill="#fbe5dc"/>
+    <rect x="69" y="38" width="19" height="4" rx="2" fill="#fbe5dc"/>
+  </g>
+  <path d="M20 62c2-10 12-14 20-10 6-9 18-8 23-1 7-7 19-6 23 2 9-3 20 0 22 9z" fill="#f4efe2"/>
+  <path d="M10 58h108c0 26-14 43-33 49v5a4 4 0 0 1-4 4H47a4 4 0 0 1-4-4v-5C24 101 10 84 10 58z" fill="#2f4d8c"/>
+  <path d="M10 58h108c0 4-.4 7-1 10H11c-.6-3-1-6-1-10z" fill="#4a6db5"/>
+  <path d="M27 82c12 6 25-6 37 0s25-6 37 0" fill="none" stroke="#9db8ec" stroke-width="4" stroke-linecap="round"/>
+</svg>
