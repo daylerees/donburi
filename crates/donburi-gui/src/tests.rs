@@ -260,6 +260,39 @@ fn a_mistake_in_the_details_can_be_corrected() {
 }
 
 #[test]
+fn an_update_keeps_changes_and_can_be_undone() {
+    let mut gui = Gui::new();
+    let toml = "format = 1\n[package]\nid = \"t/t\"\nname = \"T\"\nversion = \"1.0.0\"\nsummary = \"T.\"\nauthors = [\"t\"]\n[environment]\ncompositor = \"sway\"\nfiles = [{ source = \"sway\", target = \"{config}/sway\" }]\n";
+    gui.write("p/donburi.toml", toml);
+    gui.write("p/sway/config", "a\n");
+    gui.click("Import");
+    gui.send(Message::Field("~/p".into()));
+    gui.click("Look inside");
+    gui.click("Add it");
+    gui.click("Update");
+    gui.click("Look for changes");
+    assert!(gui.sees("There is nothing newer"));
+
+    let file = gui.app.items[0].env.dir.join("live/config/sway/config");
+    fs::write(&file, "mine\n").unwrap();
+    gui.write("p/donburi.toml", &toml.replace("1.0.0", "1.1.0"));
+    gui.write("p/sway/config", "new\n");
+    for (take, text) in [(false, "mine\n"), (true, "new\n")] {
+        gui.click("Update");
+        gui.click("Look for changes");
+        assert!(gui.sees("You both changed these") && gui.sees("Yours stays"));
+        gui.send(Message::Take("config/sway/config".into(), take));
+        gui.send(Message::Submit);
+        assert!(gui.sees("Updated"));
+        assert_eq!(fs::read_to_string(&file).unwrap(), text);
+        gui.click("Update");
+        gui.click("Return to it");
+        assert!(gui.sees("Went back to the other version"));
+        assert_eq!(fs::read_to_string(&file).unwrap(), "mine\n");
+    }
+}
+
+#[test]
 fn removing_asks_first() {
     let mut gui = Gui::with_example();
     gui.click("Remove");

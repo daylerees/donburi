@@ -9,11 +9,12 @@ rust-version = "1.90"
 
 [workspace.dependencies]
 donburi-core = { path = "crates/donburi-core" }
+diffy = "0.5"
 clap = { version = "4", features = ["derive"] }
 include_dir = "0.7"
 schemars = "1"
 regex = "1"
-rustix = { version = "1", features = ["process"] }
+rustix = { version = "1", features = ["fs", "process"] }
 semver = "1"
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.10"

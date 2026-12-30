@@ -5,6 +5,7 @@ use donburi_core::{
     details::LICENSES,
     packages::Need,
     switch::{Change, Desktop},
+    update::{self, Update},
 };
 use iced::{
     Center, Element, Fill, Font, font,
@@ -130,6 +131,8 @@ impl App {
             Page::Create => self.create(),
             Page::Export => self.export(),
             Page::Details => self.edit(),
+            Page::Update => self.update_from(),
+            Page::Changes(update) => self.changes(update),
             Page::Use(to, changes) => self.confirm_use(to, changes),
             Page::Login(commands) => self.login(commands),
             Page::Remove => self.confirm_remove(),
@@ -352,6 +355,11 @@ impl App {
                 self.free(Message::Go(Go::Login))
             ),
             press("Use on this desktop", style::plain_button, use_here),
+            press(
+                "Update",
+                style::plain_button,
+                self.free(Message::Go(Go::Update))
+            ),
             press(
                 "Edit details",
                 style::plain_button,
@@ -806,6 +814,83 @@ impl App {
             small(hint),
         ]
         .spacing(8)
+        .into()
+    }
+
+    fn update_from(&self) -> View<'_> {
+        let ready = !self.field.trim().is_empty();
+        let undo = self.item().filter(|i| update::can_undo(&i.env)).map(|_| {
+            column![
+                heading("Go back"),
+                small("The version before the last update is kept, with your changes from then."),
+                press(
+                    "Return to it",
+                    style::plain_button,
+                    self.free(Message::UndoUpdate)
+                ),
+            ]
+            .spacing(6)
+        });
+        column![
+            title("Update"),
+            body("Get a newer version from where it came from. Your own changes are kept."),
+            self.input("A .rice file, a folder or a git address"),
+            row![
+                press(
+                    "Choose a file",
+                    style::plain_button,
+                    self.free(Message::Browse(Browse::Rice))
+                ),
+                press(
+                    "Choose a folder",
+                    style::plain_button,
+                    self.free(Message::Browse(Browse::Folder))
+                ),
+            ]
+            .spacing(8),
+            small("You see what would change first."),
+            self.answers("Look for changes", style::main_button, ready),
+            undo,
+        ]
+        .spacing(16)
+        .into()
+    }
+
+    fn changes<'a>(&'a self, u: &'a Update) -> View<'a> {
+        let clashes = (!u.conflicts.is_empty()).then(|| {
+            let each = u.conflicts.iter().map(|file| {
+                let taken = self.take.contains(file);
+                let words = column![
+                    body(&**file),
+                    small(if taken { "The new version is used" } else { "Yours stays" })
+                ]
+                .spacing(2)
+                .width(Fill);
+                let switch = toggler(taken)
+                    .size(22)
+                    .on_toggle(|on| Message::Take(file.clone(), on));
+                row![words, switch].spacing(GAP).align_y(Center).into()
+            });
+            column![
+                heading("You both changed these"),
+                small("Turn one on to use the new version. For those that stay yours, the new version is saved beside them, in the conflicts folder."),
+                panel(column(each).spacing(10)),
+            ]
+            .spacing(6)
+        });
+        column![
+            title(&u.title()),
+            list("New or changed things that run", &u.runs),
+            clashes,
+            self.answers("Update", style::main_button, true),
+            list("Your changes and theirs are put together", &u.merged),
+            list("Changed", &u.changed),
+            list("New", &u.added),
+            list("Removed", &u.removed),
+            list("Yours, and left alone", &u.kept),
+            list("To know", &u.notes),
+        ]
+        .spacing(20)
         .into()
     }
 

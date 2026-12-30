@@ -22,6 +22,7 @@ cargo run -p donburi -- schema manifest               # JSON Schema for editors
 ```sh
 donburi details quiet-forest --title "Loud Forest" --license MIT   # what people see
 donburi screenshot quiet-forest        # a picture of it, while it is in use
+donburi update quiet-forest            # a newer version, keeping your own changes; --undo goes back
 donburi export quiet-forest            # a .rice file, after a search for private things
 ```
 

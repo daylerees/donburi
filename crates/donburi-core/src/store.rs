@@ -289,6 +289,17 @@ pub struct Settings {
     pub components: BTreeMap<String, bool>,
 }
 
+/// The manifest as it was imported, kept once the user edits its details.
+pub(crate) const ORIGINAL: &str = "donburi.original.toml";
+pub(crate) const ORIGIN: &str = "origin.toml";
+
+/// `origin.toml`: where the package came from. Never exported.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Origin {
+    pub from: String,
+}
+
 /// One link Donburi makes: `target` in the home folder leads to `source` in its store.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Link {
@@ -303,11 +314,19 @@ pub struct Env {
     /// The manifest as the package gives it.
     pub manifest: Manifest,
     pub settings: Settings,
+    /// Where it was imported from, if Donburi knows.
+    pub origin: Option<String>,
 }
 
 impl Env {
     pub fn id(&self) -> &str {
         &self.manifest.package.id
+    }
+
+    /// Where the version before the last update is kept. Hidden, so it is not listed.
+    pub(crate) fn previous(&self) -> PathBuf {
+        let name = self.dir.file_name().unwrap_or_default().to_string_lossy();
+        self.dir.with_file_name(format!(".{name}.previous"))
     }
 
     /// Whether a component is on, counting the user's choice.
@@ -420,17 +439,21 @@ impl Store {
     }
 
     pub(crate) fn load(&self, id: &str) -> Result<Env> {
-        let dir = self.dir(id);
+        self.load_from(&self.dir(id))
+    }
+
+    pub(crate) fn load_from(&self, dir: &Path) -> Result<Env> {
         let manifest = read_toml(&dir.join("package/donburi.toml"))?.ok_or_else(|| {
             Error::new(format!(
-                "the environment `{id}` is missing its donburi.toml"
+                "the environment in {} is missing its donburi.toml",
+                dir.display()
             ))
         })?;
-        let settings = read_toml(&dir.join("settings.toml"))?.unwrap_or_default();
         Ok(Env {
-            dir,
             manifest,
-            settings,
+            settings: read_toml(&dir.join("settings.toml"))?.unwrap_or_default(),
+            origin: read_toml::<Origin>(&dir.join(ORIGIN))?.map(|o| o.from),
+            dir: dir.to_owned(),
         })
     }
 
@@ -483,8 +506,21 @@ impl Store {
         self.load(id)
     }
 
-    fn build(&self, m: &Manifest, from: &Path, new: &Path, dir: &Path) -> Result<()> {
+    /// Makes an environment in `new` that will be used at `dir`.
+    pub(crate) fn build(&self, m: &Manifest, from: &Path, new: &Path, dir: &Path) -> Result<()> {
         copy(from, &new.join("package"), from)?;
+        self.build_live(m, from, new, dir)
+    }
+
+    /// The same, without the copy of the package.
+    pub(crate) fn build_live(
+        &self,
+        m: &Manifest,
+        from: &Path,
+        new: &Path,
+        dir: &Path,
+    ) -> Result<()> {
+        let from = &from.canonicalize().doing("read", from)?;
         let local = new.join("local");
         fs::create_dir_all(&local).doing("create", &local)?;
         for l in m.local.values() {
@@ -514,6 +550,10 @@ impl Store {
 
     pub(crate) fn delete(&self, env: &Env) -> Result<()> {
         fs::remove_dir_all(&env.dir).doing("remove", &env.dir)?;
+        let previous = env.previous();
+        if exists(&previous) {
+            fs::remove_dir_all(&previous).doing("remove", &previous)?;
+        }
         if let Some(author) = env.dir.parent() {
             let _ = fs::remove_dir(author); // stays if the author has other packages
         }

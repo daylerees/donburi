@@ -81,7 +81,7 @@ pub struct Package {
 }
 
 /// `[[package.previews]]`: one screenshot.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Preview {
     /// Image path inside the package. PNG, JPEG or WebP. Check it shows nothing private.

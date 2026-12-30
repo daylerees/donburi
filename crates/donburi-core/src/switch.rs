@@ -140,6 +140,23 @@ pub(crate) fn aside(target: &Path) -> PathBuf {
     target.with_file_name(format!(".{name}.donburi-original"))
 }
 
+/// Two folders change places in one step, so that a crash leaves one of them and never neither.
+fn exchange(a: &Path, b: &Path) -> Result<()> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    if renameat_with(CWD, a, CWD, b, RenameFlags::EXCHANGE).is_ok() {
+        return Ok(());
+    }
+    // Some file systems cannot, and need three steps.
+    let name = a.file_name().unwrap_or_default().to_string_lossy();
+    let aside = a.with_file_name(format!(".{name}.moving"));
+    fs::rename(a, &aside).doing("move", a)?;
+    if let Err(e) = fs::rename(b, a) {
+        fs::rename(&aside, a).doing("move back", a)?;
+        return Err(e).doing("move", b);
+    }
+    fs::rename(&aside, b).doing("move", &aside)
+}
+
 impl Switcher {
     /// Takes the lock and reads the records.
     pub fn open(store: Store) -> Result<Self> {
@@ -343,6 +360,43 @@ impl Switcher {
         }
         activation::forget(&self.store, env)?;
         self.store.delete(env)
+    }
+
+    /// Changes places between an environment's folder and another version of it. The old one is
+    /// then kept as the previous version.
+    pub(crate) fn replace(&mut self, env: &Env, new: &Path) -> Result<()> {
+        let linked = Desktop::Environment(env.id().to_owned());
+        let running = Desktop::Session(env.id().to_owned());
+        // Another environment's session does not stand in the way.
+        if session::is_running(&self.store.paths) && !self.state.switching {
+            if self.state.current == running || self.state.after_session.as_ref() == Some(&linked) {
+                return Err(Error::new(format!(
+                    "`{}` is running. Log out of it first",
+                    env.id()
+                )));
+            }
+        } else {
+            self.ready()?;
+        }
+        exchange(&env.dir, new)?;
+        if self.state.current == linked {
+            let done = self
+                .links_of(&linked)
+                .and_then(|links| self.apply(&linked, &links));
+            if let Err(e) = done {
+                exchange(&env.dir, new)?;
+                self.put_back()?;
+                return Err(e);
+            }
+        }
+        let previous = env.previous();
+        if new != previous {
+            if exists(&previous) {
+                fs::remove_dir_all(&previous).doing("remove", &previous)?;
+            }
+            fs::rename(new, &previous).doing("create", &previous)?;
+        }
+        Ok(())
     }
 
     /// Puts things right after an interrupted switch. Returns whether there was one.

@@ -1,12 +1,17 @@
 //! What the window shows, and what happens when something is pressed.
 
-use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::PathBuf,
+    sync::Arc,
+};
 
 use donburi_core::{
     details::{self, Details},
     export::Draft,
     store::{Env, Error, Paths},
     switch::{Change, Desktop, Status},
+    update::Update,
 };
 use iced::{
     Subscription, Task, Theme, clipboard, event, keyboard, system,
@@ -33,6 +38,8 @@ pub enum Page {
     Create,
     Export,
     Details,
+    Update,
+    Changes(Arc<Update>),
     Use(Desktop, Vec<Change>),
     Login(Vec<String>),
     Remove,
@@ -132,6 +139,8 @@ pub struct App {
     /// By environment and file. Without a handle if it cannot be shown.
     pub pictures: BTreeMap<(String, String), Option<Handle>>,
     pub form: Form,
+    /// Files that both sides changed, and of which the new one is wanted.
+    pub take: BTreeSet<String>,
     pub programs: Option<(String, Option<Arc<Programs>>)>,
     /// What is being done, while buttons that change something are off.
     pub busy: Option<&'static str>,
@@ -156,6 +165,8 @@ pub enum Message {
     Escape,
     Edit(Field, String),
     Photograph,
+    Take(String, bool),
+    UndoUpdate,
     RemovePicture(String),
     Field(String),
     /// Goes ahead with the page: fetch, import, make, write, switch or remove.
@@ -183,6 +194,7 @@ pub enum Go {
     Create,
     Export,
     Details,
+    Update,
     Use,
     Off,
     Login,
@@ -221,6 +233,7 @@ impl App {
             page: Page::Home,
             pictures: BTreeMap::new(),
             form: Form::default(),
+            take: BTreeSet::new(),
             programs: None,
             busy: None,
             notice: None,
@@ -269,7 +282,7 @@ impl App {
         // A new page is read from its top, and is ready to type in.
         let top = operation::snap_to(PAGE, scrollable::RelativeOffset::START);
         let focus = match self.page {
-            Page::Import | Page::Create => operation::focus(FIELD),
+            Page::Import | Page::Create | Page::Update => operation::focus(FIELD),
             _ => Task::none(),
         };
         Task::batch([tasks, top.chain(focus)])
@@ -464,6 +477,18 @@ impl App {
                     return self.ask("Taking the picture in 5 seconds", Job::Photograph(env));
                 }
             }
+            Message::Take(file, on) => {
+                if on {
+                    self.take.insert(file);
+                } else {
+                    self.take.remove(&file);
+                }
+            }
+            Message::UndoUpdate => {
+                if let Some(env) = self.env() {
+                    return self.ask("Going back", Job::UndoUpdate(env));
+                }
+            }
             Message::RemovePicture(file) => {
                 if let Some(env) = self.env() {
                     // Another may get the same name later.
@@ -568,6 +593,10 @@ impl App {
                 self.page = Page::Details;
                 return self.choose(Some(env.id().to_owned()));
             }
+            (Go::Update, Some(env)) => {
+                self.field = env.origin.unwrap_or_default();
+                self.page = Page::Update;
+            }
             (Go::Remove, Some(_)) => self.page = Page::Remove,
             (Go::Export, Some(env)) => {
                 self.page = Page::Export;
@@ -616,6 +645,22 @@ impl App {
                 }
                 None => Vec::new(),
             },
+            Page::Update => {
+                let from = self.full(self.field.trim());
+                match self.env() {
+                    Some(env) if !from.is_empty() => {
+                        self.ask("Getting the new version", Job::Prepare { env, from })
+                    }
+                    _ => Vec::new(),
+                }
+            }
+            Page::Changes(update) => {
+                let job = Job::Update {
+                    update: update.clone(),
+                    take: self.take.clone(),
+                };
+                self.ask("Updating", job)
+            }
             Page::Remove => match self.env() {
                 Some(env) => self.ask("Removing", Job::Remove(env)),
                 None => Vec::new(),
@@ -736,6 +781,31 @@ impl App {
                 reload()
             }
             Done::Isolated | Done::Pictured => reload(),
+            Done::Prepared(update) if update.same => {
+                self.home();
+                self.tell("There is nothing newer", Vec::new());
+                Vec::new()
+            }
+            Done::Prepared(update) => {
+                self.take.clear();
+                self.page = Page::Changes(update);
+                Vec::new()
+            }
+            Done::Updated => {
+                self.home();
+                self.pictures.clear();
+                self.tell("Updated", vec!["Restart the programs that are running to see it. You can go back under Update.".into()]);
+                reload()
+            }
+            Done::WentBack => {
+                self.home();
+                self.pictures.clear();
+                self.tell(
+                    "Went back to the other version",
+                    vec!["Do the same again to return to the one you came from.".into()],
+                );
+                reload()
+            }
             Done::Detailed => {
                 self.home();
                 self.tell("Saved", Vec::new());

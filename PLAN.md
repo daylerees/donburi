@@ -45,7 +45,8 @@ library sits under a CLI and an iced GUI.
    - [x] Capturing the desktop in use
    - [x] Privacy search and review before export, review before import
    - [x] Install commands per distribution
-   - [ ] Updating an imported package while keeping the user's edits
+   - [x] Updating an imported package while keeping the user's edits, with undo
+   - [ ] Saying by itself when there is a newer version
    - [x] Containers that check package names on seven distributions
    - [ ] The same for Gentoo, Nix and the AUR
 4. **More sessions**: Umbriel, i3 on a real X server

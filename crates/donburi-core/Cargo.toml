@@ -6,6 +6,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+diffy.workspace = true
 include_dir.workspace = true
 schemars.workspace = true
 regex.workspace = true

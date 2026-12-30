@@ -15,12 +15,12 @@ use crate::{
     check::{self, Severity},
     manifest::{Manifest, Preview},
     privacy,
-    store::{Doing, Env, Error, Paths, Result, Store, exists},
+    store::{Doing, Env, Error, ORIGINAL, Paths, Result, Store, exists},
     switch::Switcher,
 };
 
 /// Where pictures added here are kept in the package.
-const FOLDER: &str = "previews";
+pub(crate) const FOLDER: &str = "previews";
 const MAX_PICTURE: u64 = 20 * 1024 * 1024;
 /// Licences offered as a quick choice, with what each means in a few words.
 pub const LICENSES: [(&str, &str); 4] = [
@@ -45,7 +45,11 @@ pub struct Details {
 
 impl Details {
     pub fn of(env: &Env) -> Self {
-        let p = &env.manifest.package;
+        Self::from(&env.manifest)
+    }
+
+    pub(crate) fn from(manifest: &Manifest) -> Self {
+        let p = &manifest.package;
         Details {
             name: p.name.clone(),
             version: p.version.clone(),
@@ -101,6 +105,17 @@ fn put(item: &mut Item, new: impl Into<Value>) {
 fn edit(store: &Store, env: &Env, change: impl FnOnce(&mut Item)) -> Result<Env> {
     let _lock = Switcher::open(store.clone())?;
     let dir = env.dir.join("package");
+    // Updates need to know what the user changed.
+    let (file, original) = (dir.join("donburi.toml"), env.dir.join(ORIGINAL));
+    let before = fs::read_to_string(&file).doing("read", &file)?;
+    edit_file(&dir, change)?;
+    if !exists(&original) {
+        fs::write(&original, before).doing("write", &original)?;
+    }
+    store.load(env.id())
+}
+
+fn edit_file(dir: &Path, change: impl FnOnce(&mut Item)) -> Result<()> {
     let file = dir.join("donburi.toml");
     let text = fs::read_to_string(&file).doing("read", &file)?;
     let mut doc: DocumentMut = text
@@ -110,7 +125,7 @@ fn edit(store: &Store, env: &Env, change: impl FnOnce(&mut Item)) -> Result<Env>
     let text = doc.to_string();
     let manifest: Manifest =
         toml::from_str(&text).map_err(|e| Error::new(format!("this cannot be saved: {e}")))?;
-    let errors: Vec<_> = check::check_manifest(&manifest, &dir, false)
+    let errors: Vec<_> = check::check_manifest(&manifest, dir, false)
         .iter()
         .filter(|p| p.severity == Severity::Error)
         .map(ToString::to_string)
@@ -123,13 +138,11 @@ fn edit(store: &Store, env: &Env, change: impl FnOnce(&mut Item)) -> Result<Env>
     }
     let new = dir.join(".donburi.toml.new");
     fs::write(&new, text).doing("write", &new)?;
-    fs::rename(&new, &file).doing("replace", &file)?;
-    store.load(env.id())
+    fs::rename(&new, &file).doing("replace", &file)
 }
 
 /// Saves the details, and the descriptions of pictures by file name.
 pub fn save(store: &Store, env: &Env, to: &Details, alts: &[(String, String)]) -> Result<Env> {
-    let old = Details::of(env);
     for (what, text) in [("name", &to.name), ("summary", &to.summary)] {
         if line(text).is_empty() {
             return Err(Error::new(format!("the {what} cannot be empty")));
@@ -141,41 +154,47 @@ pub fn save(store: &Store, env: &Env, to: &Details, alts: &[(String, String)]) -
             p.alt = line(alt);
         }
     }
-    let changed = pictures
-        .iter()
-        .zip(&env.manifest.package.previews)
-        .any(|(a, b)| a.alt != b.alt);
     edit(store, env, |package| {
-        for (key, old, new) in [
-            ("name", &old.name, &to.name),
-            ("version", &old.version, &to.version),
-            ("summary", &old.summary, &to.summary),
-            ("license", &old.license, &to.license),
-            ("homepage", &old.homepage, &to.homepage),
-            ("repository", &old.repository, &to.repository),
-        ] {
-            let new = line(new);
-            if new == *old {
-                continue;
-            }
-            if new.is_empty() {
-                package.as_table_like_mut().map(|t| t.remove(key));
-            } else {
-                put(&mut package[key], new);
-            }
-        }
-        for (key, old, new) in [
-            ("authors", &old.authors, &to.authors),
-            ("tags", &old.tags, &to.tags),
-        ] {
-            if new != old {
-                put(&mut package[key], new.iter().collect::<Array>());
-            }
-        }
-        if changed {
-            list(package, &pictures);
-        }
+        change(package, &env.manifest, to, &pictures);
     })
+}
+
+/// The same for a package folder that is not in use yet.
+pub(crate) fn write(dir: &Path, now: &Manifest, to: &Details, pictures: &[Preview]) -> Result<()> {
+    edit_file(dir, |package| change(package, now, to, pictures))
+}
+
+fn change(package: &mut Item, now: &Manifest, to: &Details, pictures: &[Preview]) {
+    let old = Details::from(now);
+    for (key, old, new) in [
+        ("name", &old.name, &to.name),
+        ("version", &old.version, &to.version),
+        ("summary", &old.summary, &to.summary),
+        ("license", &old.license, &to.license),
+        ("homepage", &old.homepage, &to.homepage),
+        ("repository", &old.repository, &to.repository),
+    ] {
+        let new = line(new);
+        if new == *old {
+            continue;
+        }
+        if new.is_empty() {
+            package.as_table_like_mut().map(|t| t.remove(key));
+        } else {
+            put(&mut package[key], new);
+        }
+    }
+    for (key, old, new) in [
+        ("authors", &old.authors, &to.authors),
+        ("tags", &old.tags, &to.tags),
+    ] {
+        if new != old {
+            put(&mut package[key], new.iter().collect::<Array>());
+        }
+    }
+    if pictures != now.package.previews {
+        list(package, pictures);
+    }
 }
 
 fn list(package: &mut Item, pictures: &[Preview]) {

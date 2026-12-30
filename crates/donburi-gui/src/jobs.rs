@@ -1,6 +1,6 @@
 //! Work that reads or changes files. It runs away from the window, so the window never freezes.
 
-use std::{path::PathBuf, process::Command, sync::Arc};
+use std::{collections::BTreeSet, path::PathBuf, process::Command, sync::Arc};
 
 use donburi_core::{
     activation::{self, SelfStarter},
@@ -17,6 +17,7 @@ use donburi_core::{
     source::{self, Package, Review},
     store::{Env, Error, Paths, Store},
     switch::{self, Change, Desktop, Status, Switcher},
+    update::{self, Update},
 };
 use iced::widget::image::Handle;
 
@@ -91,6 +92,16 @@ pub enum Job {
         on: bool,
     },
     Remove(Env),
+    /// Gets a newer version, to look over.
+    Prepare {
+        env: Env,
+        from: String,
+    },
+    Update {
+        update: Arc<Update>,
+        take: BTreeSet<String>,
+    },
+    UndoUpdate(Env),
     Details {
         env: Env,
         to: Details,
@@ -129,6 +140,9 @@ pub enum Done {
     Switched(Desktop),
     Toggled,
     Isolated,
+    Prepared(Arc<Update>),
+    Updated,
+    WentBack,
     Detailed,
     /// A picture was added or removed.
     Pictured,
@@ -196,7 +210,7 @@ impl Job {
                 }))
             }
             Job::Import(found) => Done::Added {
-                id: store.import(&found.package.dir)?.id().into(),
+                id: found.package.import(&store)?.id().into(),
                 notes: Vec::new(),
             },
             Job::Create { name, compositor } => {
@@ -247,6 +261,17 @@ impl Job {
             Job::Remove(env) => {
                 Switcher::open(store)?.remove(&env)?;
                 Done::Removed
+            }
+            Job::Prepare { env, from } => {
+                Done::Prepared(Arc::new(update::prepare(&store, &env, Some(&from))?))
+            }
+            Job::Update { update, take } => {
+                update::apply(&store, &update, &take)?;
+                Done::Updated
+            }
+            Job::UndoUpdate(env) => {
+                update::undo(&store, &env)?;
+                Done::WentBack
             }
             Job::Isolate { env, on } => {
                 if on {

@@ -19,6 +19,7 @@ use donburi_core::{
     source::{self, Review},
     store::{Env, Error, Paths, Store},
     switch::{self, Change, Desktop, Switcher},
+    update::{self, Update},
 };
 
 /// Switch, build and share complete Linux desktop environments.
@@ -109,6 +110,23 @@ enum Command {
         /// Environment to change, if not the one in use
         #[arg(long)]
         env: Option<String>,
+    },
+    /// Get a newer version of an environment, and keep your own changes to it
+    Update {
+        name: String,
+        /// Where the new version is, if not where the environment came from
+        #[arg(long)]
+        from: Option<String>,
+        /// Take the new version of a file that you both changed, or `all` of them. Yours is
+        /// kept otherwise
+        #[arg(long, value_name = "FILE")]
+        take: Vec<String>,
+        /// Do not ask before updating
+        #[arg(long)]
+        yes: bool,
+        /// Go back to the version before the last update
+        #[arg(long, conflicts_with_all = ["from", "take"])]
+        undo: bool,
     },
     /// Show or change an environment's name, summary, licence and other listing details
     Details {
@@ -337,7 +355,7 @@ fn manage(command: Command) -> Result<String, Error> {
             if !yes {
                 confirm("Import it? Nothing runs until you start a session.")?;
             }
-            let env = store.import(&package.dir)?;
+            let env = package.import(&store)?;
             let local: String = env
                 .manifest
                 .local
@@ -506,6 +524,56 @@ fn manage(command: Command) -> Result<String, Error> {
         },
         Command::Enable { component, env } => set_enabled(&paths, &store, &component, env, true)?,
         Command::Disable { component, env } => set_enabled(&paths, &store, &component, env, false)?,
+        Command::Update {
+            name, undo: true, ..
+        } => {
+            let env = update::undo(&store, &store.find(&name)?)?;
+            format!(
+                "Went back to the earlier version of {}. Repeat this to return to the other one\n",
+                env.id()
+            )
+        }
+        Command::Update {
+            name,
+            from,
+            take,
+            yes,
+            ..
+        } => {
+            let env = store.find(&name)?;
+            let new = update::prepare(&store, &env, from.as_deref())?;
+            if new.same {
+                return Ok(format!("{} is up to date\n", env.id()));
+            }
+            print!("{}", plain(&describe_update(&new)));
+            let all = take.iter().any(|t| t == "all");
+            if let Some(wrong) = take
+                .iter()
+                .find(|t| *t != "all" && !new.conflicts.contains(t))
+            {
+                return Err(Error::new(format!(
+                    "`{wrong}` is not one of the files that you both changed"
+                )));
+            }
+            if !yes {
+                confirm("Update it?")?;
+            }
+            let take = if all { new.conflicts.clone() } else { take };
+            let env = update::apply(&store, &new, &take.into_iter().collect())?;
+            let folder = env.dir.join("conflicts");
+            let left = if folder.is_dir() {
+                format!(
+                    "The new versions of files where yours was kept are in {}\n",
+                    folder.display()
+                )
+            } else {
+                String::new()
+            };
+            format!(
+                "Updated {0}\n{left}To go back: donburi update {0} --undo\n",
+                env.id()
+            )
+        }
         Command::Details { name, change } => {
             let env = store.find(&name)?;
             let old = Details::of(&env);
@@ -701,6 +769,24 @@ fn describe_details(env: &Env) -> String {
         p.repository.clone().unwrap_or_else(none),
         list("Pictures", &pictures),
         list("Needed to publish", &details::missing(env)),
+    )
+}
+
+fn describe_update(u: &Update) -> String {
+    format!(
+        "{}\n{}{}{}{}{}{}{}{}",
+        u.title(),
+        list("New or changed things that run", &u.runs),
+        list("New files", &u.added),
+        list("Changed files", &u.changed),
+        list("Removed files", &u.removed),
+        list("Your changes and theirs are put together in", &u.merged),
+        list(
+            "You both changed these. Yours stay, unless you use --take",
+            &u.conflicts
+        ),
+        list("Yours, and left alone", &u.kept),
+        list("To know", &u.notes),
     )
 }
 

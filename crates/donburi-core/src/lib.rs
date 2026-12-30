@@ -18,6 +18,7 @@ pub mod session;
 pub mod source;
 pub mod store;
 pub mod switch;
+pub mod update;
 
 /// The package and adapter format version this build understands.
 pub const FORMAT: u32 = 1;

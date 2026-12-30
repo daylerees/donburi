@@ -11,12 +11,14 @@ use crate::{
     common::Start,
     convert::{self, Options},
     manifest::Manifest,
-    store::{Doing, Error, Paths, Result, Temp},
+    store::{Doing, Env, Error, ORIGIN, Origin, Paths, Result, Store, Temp, write_toml},
 };
 
 /// A package that has been fetched and is ready to look over. Nothing in it has been run.
 pub struct Package {
     pub dir: PathBuf,
+    /// Where it came from, for updates. Without any password that was in the address.
+    pub from: String,
     /// Things to know about a package that was worked out from plain dotfiles.
     pub notes: Vec<String>,
     _temps: Vec<Temp>,
@@ -35,9 +37,39 @@ fn is_git(from: &str) -> bool {
     SCHEMES.iter().any(|s| from.starts_with(s)) || short(from)
 }
 
+impl Package {
+    /// Adds it to the store, and remembers where it came from.
+    pub fn import(&self, store: &Store) -> Result<Env> {
+        let env = store.import(&self.dir)?;
+        let origin = Origin {
+            from: self.from.clone(),
+        };
+        write_toml(&env.dir.join(ORIGIN), &origin)?;
+        store.load(env.id())
+    }
+}
+
+/// A source as it can be used again later, from any folder.
+fn origin(from: &str) -> String {
+    if !is_git(from) {
+        return Path::new(from)
+            .canonicalize()
+            .map_or_else(|_| from.to_owned(), |p| p.display().to_string());
+    }
+    // https://name:password@host/path
+    if let Some((scheme, rest)) = from.split_once("://")
+        && let Some((login, host)) = rest.split('/').next().and_then(|h| h.rsplit_once('@'))
+        && scheme == "https"
+    {
+        return format!("{scheme}://{host}{}", &rest[login.len() + 1 + host.len()..]);
+    }
+    from.to_owned()
+}
+
 /// Fetches a package. Plain dotfiles without a `donburi.toml` are turned into one.
 pub fn open(paths: &Paths, from: &str, mut options: Options) -> Result<Package> {
     let mut temps = Vec::new();
+    let known = origin(from);
     let dir = if is_git(from) {
         let temp = Temp::new(&paths.temp())?;
         let to = temp.path().join("repository");
@@ -67,6 +99,7 @@ pub fn open(paths: &Paths, from: &str, mut options: Options) -> Result<Package> 
     if dir.join("donburi.toml").exists() {
         return Ok(Package {
             dir,
+            from: known,
             notes: Vec::new(),
             _temps: temps,
         });
@@ -76,6 +109,7 @@ pub fn open(paths: &Paths, from: &str, mut options: Options) -> Result<Package> 
     temps.push(made.folder);
     Ok(Package {
         dir,
+        from: known,
         notes: made.notes,
         _temps: temps,
     })
@@ -189,6 +223,21 @@ pub fn review(dir: &Path) -> Result<(Manifest, Review)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn passwords_in_addresses_are_not_kept() {
+        for (from, kept) in [
+            (
+                "https://me:secret@x.org/a/b@c#dev",
+                "https://x.org/a/b@c#dev",
+            ),
+            ("https://token@x.org", "https://x.org"),
+            ("https://x.org/a@b", "https://x.org/a@b"),
+            ("git@x.org:a/b.git", "git@x.org:a/b.git"),
+        ] {
+            assert_eq!(origin(from), kept);
+        }
+    }
 
     #[test]
     fn addresses_and_paths_are_told_apart() {
