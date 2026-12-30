@@ -44,10 +44,12 @@ See [how it works](docs/PANTRY.md). `pantry/` holds everything needed to start o
 ## Sessions
 
 Each environment is its own desktop on the login screen. Your normal desktop is left alone.
+Adding or removing one needs your password, which your desktop or `sudo` asks for. Donburi never
+keeps it.
 
 ```sh
 donburi import examples/quiet-forest   # copy it into Donburi; links and runs nothing
-donburi login-entry quiet-forest       # make a login screen entry, and say how to install it
+donburi login-entry quiet-forest       # add it to the login screen; --remove takes it off
 donburi session quiet-forest           # or start it from a console
 donburi disable waybar                 # turn one component off
 donburi isolate quiet-forest           # keep its programs from starting on your normal desktop
@@ -99,6 +101,7 @@ read the list, and look at your pictures.
 cargo test           # includes crashes at every step, and hostile archives and repositories
 tests/sessions/run   # real Sway, niri and Hyprland in Docker; needs a GPU render node
 tests/startup/run    # real systemd and D-Bus: programs start only where they should
+tests/login/run      # real sudo and polkit: only the right password changes the login screen
 tests/programs/run   # starts known programs the way their adapters say, in the same way
 tests/packages/run   # asks seven distributions whether the package names exist
 ```

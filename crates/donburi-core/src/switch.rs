@@ -344,16 +344,22 @@ impl Switcher {
         env.save_settings()
     }
 
-    /// Deletes an environment that is not in use, with the user's changes to it.
-    pub fn remove(&mut self, env: &Env) -> Result<()> {
+    /// Whether an environment can be removed now, and if not, why.
+    pub fn may_remove(&self, env: &Env) -> Result<()> {
         self.ready()?;
-        let desktop = Desktop::Environment(env.id().to_owned());
-        if self.state.current == desktop {
+        if self.state.current == Desktop::Environment(env.id().to_owned()) {
             return Err(Error::new(format!(
                 "`{}` is in use. Switch to another, or run `donburi off`",
                 env.id()
             )));
         }
+        Ok(())
+    }
+
+    /// Deletes an environment that is not in use, with the user's changes to it.
+    pub fn remove(&mut self, env: &Env) -> Result<()> {
+        self.may_remove(env)?;
+        let desktop = Desktop::Environment(env.id().to_owned());
         if self.state.previous.as_ref() == Some(&desktop) {
             self.state.previous = None;
             self.save()?;

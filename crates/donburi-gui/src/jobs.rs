@@ -4,7 +4,7 @@ use std::{
     collections::BTreeSet,
     fs::File,
     io::{BufRead, BufReader, Cursor, Seek},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::Command,
     sync::Arc,
     time::Duration,
@@ -17,6 +17,7 @@ use donburi_core::{
     convert::{self, Options},
     details::{self, Details},
     export::{self, Draft},
+    login::{self, Ask},
     manifest::Manifest,
     packages::{self, Needs},
     pantry::{self, News},
@@ -55,6 +56,7 @@ pub struct Item {
     pub missing: Vec<String>,
     /// A newer version, or a warning, from a pantry.
     pub news: Option<News>,
+    pub login: login::State,
 }
 
 /// A rice in a pantry.
@@ -141,7 +143,8 @@ pub enum Job {
         part: String,
         on: bool,
     },
-    Remove(Env),
+    /// Also takes it off the login screen, for which a password may have been typed.
+    Remove(Env, Option<Secret>),
     /// Gets a newer version, to look over.
     Prepare {
         env: Env,
@@ -166,7 +169,12 @@ pub enum Job {
         env: Env,
         on: bool,
     },
-    Login(Env),
+    /// Put it on the login screen, or take it off.
+    Login {
+        env: Env,
+        on: bool,
+        password: Option<Secret>,
+    },
     Recover,
     Open(PathBuf),
 }
@@ -200,7 +208,8 @@ pub enum Done {
     /// A picture was added or removed.
     Pictured,
     Removed,
-    Login(Vec<String>),
+    /// The environment's name, whether it is on the login screen now, and things to know.
+    Login(String, bool, Vec<String>),
     Recovered,
     Opened,
 }
@@ -213,9 +222,10 @@ impl Job {
                 let envs = store.list()?;
                 // A damaged pantry must not hide what the user has.
                 let mut news = pantry::news(paths, &envs).unwrap_or_default();
+                let cli = cli().ok();
                 let items = envs.into_iter().map(|env| {
                     let news = news.remove(env.id());
-                    item(env, news)
+                    item(paths, env, news, cli.as_deref())
                 });
                 Done::Loaded(items.collect(), switch::status(paths)?)
             }
@@ -336,8 +346,13 @@ impl Job {
                 Switcher::open(store)?.set_enabled(&env, &part, on)?;
                 Done::Toggled
             }
-            Job::Remove(env) => {
-                Switcher::open(store)?.remove(&env)?;
+            Job::Remove(env, password) => {
+                let mut switcher = Switcher::open(store)?;
+                switcher.may_remove(&env)?;
+                if let Ok(cli) = cli() {
+                    login::remove(paths, Some(&env), &cli, ask(password.as_ref()))?;
+                }
+                switcher.remove(&env)?;
                 Done::Removed
             }
             Job::Prepare { env, from } => {
@@ -359,8 +374,15 @@ impl Job {
                 }
                 Done::Isolated
             }
-            Job::Login(env) => {
-                Done::Login(session::login_entry(paths, Some(&env), &cli()?)?.commands)
+            Job::Login { env, on, password } => {
+                let (cli, ask) = (cli()?, ask(password.as_ref()));
+                let mut notes = Vec::new();
+                if on {
+                    notes = login::add(paths, Some(&env), &cli, ask)?;
+                } else {
+                    login::remove(paths, Some(&env), &cli, ask)?;
+                }
+                Done::Login(env.manifest.package.name.clone(), on, notes)
             }
             Job::Recover => {
                 session::recover(&store)?;
@@ -377,8 +399,31 @@ impl Job {
     }
 }
 
+/// What the user typed as their password. It cannot be printed by accident.
+#[derive(Clone)]
+pub struct Secret(pub String);
+
+fn ask(password: Option<&Secret>) -> Ask<'_> {
+    password.map_or(Ask::Window, |p| Ask::Password(&p.0))
+}
+
+/// The commands that do the same as a job for the login screen, for a terminal.
+pub fn by_hand(paths: &Paths, env: &Env, on: bool) -> Vec<String> {
+    let Ok(cli) = cli() else {
+        return Vec::new();
+    };
+    if on {
+        login::commands(paths, Some(env), &cli).unwrap_or_default()
+    } else {
+        login::removal(paths, Some(env), &cli).into_iter().collect()
+    }
+}
+
 /// The command line program, which runs the sessions. It is installed next to this one.
 fn cli() -> Result<PathBuf, Error> {
+    if cfg!(test) {
+        return Ok("/usr/bin/donburi".into());
+    }
     let beside = std::env::current_exe()
         .ok()
         .map(|p| p.with_file_name("donburi"));
@@ -427,7 +472,7 @@ fn shelf(paths: &Paths, fetch: Option<Duration>) -> Result<Shelf, Error> {
     })
 }
 
-fn item(env: Env, news: Option<News>) -> Item {
+fn item(paths: &Paths, env: Env, news: Option<News>, cli: Option<&Path>) -> Item {
     let adapters = check::adapters(&env.dir.join("package"));
     let parts = env
         .manifest
@@ -471,6 +516,9 @@ fn item(env: Env, news: Option<News>) -> Item {
         .map_or_else(|| id.clone(), |a| a.tool.name.clone());
     Item {
         missing: details::missing(&env),
+        login: cli
+            .and_then(|cli| login::state(paths, Some(&env), cli).ok())
+            .unwrap_or(login::State::Absent),
         news,
         env,
         compositor,

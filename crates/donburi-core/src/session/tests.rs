@@ -166,21 +166,6 @@ fn quickshell_is_started_by_path() {
 }
 
 #[test]
-fn login_entries_are_one_line_per_key() {
-    let (home, env) = Home::new("", &[]);
-    let mut env = env;
-    env.manifest.package.name = "Evil\nExec=rm".into();
-    let entry = login_entry(&home.1.paths, Some(&env), Path::new("/usr/bin/donburi")).unwrap();
-    let text = fs::read_to_string(entry.file).unwrap();
-    assert_eq!(
-        text.lines()
-            .filter(|l| l.starts_with("Exec="))
-            .collect::<Vec<_>>(),
-        ["Exec=/usr/bin/donburi session t/t"]
-    );
-}
-
-#[test]
 fn a_shared_folder_is_linked_for_the_program_that_needs_it() {
     let rest = "[components.hyprlock]\n[components.hypridle]\n[[files]]\nsource = \"hypr\"\ntarget = \"{config}/hypr\"\nlink = false\n";
     let files = [("hypr/hyprlock.conf", ""), ("hypr/hypridle.conf", "")];

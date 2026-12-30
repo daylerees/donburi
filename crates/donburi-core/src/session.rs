@@ -30,7 +30,7 @@ use crate::{
     appearance, check,
     common::Start,
     manifest::{Component, FileMap},
-    store::{Doing, Env, Error, Link, Paths, Result, Store, exists},
+    store::{Doing, Env, Error, Link, Paths, Result, Store},
     switch::Switcher,
 };
 
@@ -289,7 +289,10 @@ fn has_path(text: &str, path: &str) -> bool {
     })
 }
 
-fn compositor<'a>(adapters: &'a BTreeMap<String, Adapter>, id: &str) -> Result<&'a Adapter> {
+pub(crate) fn compositor<'a>(
+    adapters: &'a BTreeMap<String, Adapter>,
+    id: &str,
+) -> Result<&'a Adapter> {
     adapters
         .get(id)
         .ok_or_else(|| Error::new(format!("there is no adapter called `{id}`")))
@@ -647,70 +650,6 @@ fn stop_components(paths: &Paths) {
         }
     }
     let _ = fs::remove_file(&file);
-}
-
-/// Files for the login screen, and how to install them.
-pub struct LoginEntry {
-    /// The entry itself, written to Donburi's data folder.
-    pub file: PathBuf,
-    /// Commands for the user to run.
-    pub commands: Vec<String>,
-}
-
-/// Writes a login entry for one environment, or one that opens the last used.
-pub fn login_entry(paths: &Paths, env: Option<&Env>, donburi: &Path) -> Result<LoginEntry> {
-    let donburi = donburi.display();
-    let (name, comment, argument, file, folder) = match env {
-        None => (
-            "Donburi".into(),
-            "The Donburi environment used last".into(),
-            String::new(),
-            "donburi".into(),
-            "wayland-sessions",
-        ),
-        Some(env) => {
-            let adapters = check::adapters(&env.dir.join("package"));
-            let x11 = compositor(&adapters, &env.manifest.environment.compositor)?
-                .session
-                .as_ref()
-                .is_some_and(|s| s.display == Display::X11);
-            let p = &env.manifest.package;
-            // Names come from other people's packages: keep each to one line.
-            let line = |s: &str| s.replace(char::is_control, " ").replace('\\', "\\\\");
-            (
-                line(&p.name),
-                line(&p.summary),
-                format!(" {}", p.id),
-                format!("donburi-{}", p.id.replace('/', "-")),
-                if x11 { "xsessions" } else { "wayland-sessions" },
-            )
-        }
-    };
-    let dir = paths.data.join("donburi/login");
-    fs::create_dir_all(&dir).doing("create", &dir)?;
-    let entry = dir.join(format!("{file}.desktop"));
-    let text = format!(
-        "[Desktop Entry]\nType=Application\nName={name}\nComment={comment}\nExec={donburi} session{argument}\n"
-    );
-    fs::write(&entry, text).doing("write", &entry)?;
-    let mut commands = vec![format!(
-        "sudo install -Dm644 '{}' /usr/share/{folder}/{file}.desktop",
-        entry.display()
-    )];
-    if Path::new("/run/systemd/system").exists() {
-        let unit = dir.join("donburi-recover.service");
-        let text = format!(
-            "[Unit]\nDescription=Return the user's own files after a Donburi session that crashed\n\n[Service]\nType=oneshot\nExecStart={donburi} recover\n\n[Install]\nWantedBy=default.target\n"
-        );
-        fs::write(&unit, text).doing("write", &unit)?;
-        if !exists(&paths.config.join("systemd/user/donburi-recover.service")) {
-            commands.push(format!("systemctl --user enable '{}'", unit.display()));
-        }
-    }
-    Ok(LoginEntry {
-        file: entry,
-        commands,
-    })
 }
 
 #[cfg(test)]

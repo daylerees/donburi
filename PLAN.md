@@ -34,7 +34,7 @@ library sits under a CLI and an iced GUI.
 2. **Sessions**
    - [x] `donburi session` on Hyprland, niri and Sway, with components started and stopped
    - [x] Themes, fonts and cursors set for the session and returned after it
-   - [x] Login entries, and recovery after a crash
+   - [x] Login entries, added and removed with the user's password, and recovery after a crash
    - [ ] Changing environment live during a session, or restarting into another compositor
    - [ ] Tests under systemd with a real login screen
    - [x] Stopping systemd and D-Bus from starting other desktop programs during a session

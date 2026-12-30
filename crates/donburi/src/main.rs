@@ -13,6 +13,7 @@ use donburi_core::{
     details::{self, Details},
     docs,
     export::{self, Draft},
+    login::{self, Ask},
     manifest::{ColorScheme, Manifest},
     packages,
     pantry::{self, News, Query},
@@ -128,8 +129,17 @@ enum Command {
     /// Start the session's components. Run by the compositor
     #[command(hide = true)]
     SessionStarted,
-    /// Make a login screen entry, for one environment or for the one used last
-    LoginEntry { name: Option<String> },
+    /// Add an environment to the login screen. Asks for your password
+    LoginEntry {
+        /// Leave it out for an entry that starts the one used last
+        name: Option<String>,
+        /// Take it off the login screen again
+        #[arg(long)]
+        remove: bool,
+        /// Only show the commands, to run them yourself
+        #[arg(long)]
+        print: bool,
+    },
     /// Go back to your own files, without any environment
     Off,
     /// Go back to what was in use before the last switch
@@ -210,6 +220,9 @@ enum Command {
         /// Confirm that it should be deleted
         #[arg(long)]
         yes: bool,
+        /// Leave it on the login screen, where it will no longer work
+        #[arg(long)]
+        keep_login_entry: bool,
     },
     /// Check a package folder for mistakes
     Check {
@@ -736,15 +749,34 @@ fn manage(command: Command) -> Result<String, Error> {
             session::started(&store, &id)?;
             String::new()
         }
-        Command::LoginEntry { name } => {
+        Command::LoginEntry {
+            name,
+            remove,
+            print,
+        } => {
             let env = name.map(|n| store.find(&n)).transpose()?;
-            let entry = session::login_entry(&paths, env.as_ref(), &this()?)?;
-            format!(
-                "Made {}\nTo add it to the login screen, run:\n  {}\n{}",
-                entry.file.display(),
-                entry.commands.join("\n  "),
-                env.map(|e| self_starting(&e, &paths)).unwrap_or_default()
-            )
+            let (env, donburi) = (env.as_ref(), this()?);
+            let title = env.map_or("Donburi", |e| &e.manifest.package.name);
+            let care = || env.map(|e| self_starting(e, &paths)).unwrap_or_default();
+            if remove && print {
+                format!("{}\n", login::removal(&paths, env, &donburi)?)
+            } else if remove {
+                if login::remove(&paths, env, &donburi, Ask::Terminal)? {
+                    format!("{title} is no longer on the login screen\n")
+                } else {
+                    format!("{title} was not on the login screen\n")
+                }
+            } else if print {
+                let commands = login::commands(&paths, env, &donburi)?;
+                format!("{}\n{}", commands.join("\n"), care())
+            } else {
+                let notes = login::add(&paths, env, &donburi, Ask::Terminal)?;
+                format!(
+                    "{title} is on the login screen. Log out, and choose it from the sessions\n{}{}",
+                    list("To know", &notes),
+                    care()
+                )
+            }
         }
         Command::Recover => match session::recover(&store)? {
             true => linked(&switch::status(&paths)?.current),
@@ -923,12 +955,21 @@ fn manage(command: Command) -> Result<String, Error> {
                 "Donburi had not stopped any of its programs\n".into()
             }
         }
-        Command::Remove { name, yes } => {
+        Command::Remove {
+            name,
+            yes,
+            keep_login_entry,
+        } => {
             let env = store.find(&name)?;
             if !yes {
                 return Err(remove_warning(env.id(), &env.dir));
             }
-            open()?.remove(&env)?;
+            let mut switcher = open()?;
+            switcher.may_remove(&env)?;
+            if !keep_login_entry {
+                login::remove(&paths, Some(&env), &this()?, Ask::Terminal)?;
+            }
+            switcher.remove(&env)?;
             format!("Removed {}\n", env.id())
         }
         Command::Check { .. }

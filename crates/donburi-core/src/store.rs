@@ -34,6 +34,8 @@ pub struct Error {
     message: String,
     /// Compositors to choose from, when the files have several and none was named.
     pub choices: Vec<String>,
+    /// The user must type their password, because the desktop has no window for that.
+    pub password: bool,
     /// Set only by tests that pretend the computer lost power.
     pub(crate) crash: bool,
 }
@@ -43,7 +45,15 @@ impl Error {
         Error {
             message: message.into(),
             choices: Vec::new(),
+            password: false,
             crash: false,
+        }
+    }
+
+    pub(crate) fn password(message: impl Into<String>) -> Self {
+        Error {
+            password: true,
+            ..Error::new(message)
         }
     }
 
@@ -58,9 +68,8 @@ impl Error {
     #[cfg(test)]
     pub(crate) fn crash() -> Self {
         Error {
-            message: "crash".into(),
-            choices: Vec::new(),
             crash: true,
+            ..Error::new("crash")
         }
     }
 }
@@ -97,6 +106,8 @@ pub struct Paths {
     pub runtime: PathBuf,
     /// Where installed programs keep shared files, the user's own folder first.
     pub shared: Vec<PathBuf>,
+    /// Where login screens look for sessions. Only root can change it.
+    pub system: PathBuf,
 }
 
 impl Paths {
@@ -109,6 +120,7 @@ impl Paths {
             state: home.join(".local/state"),
             runtime: home.join(".local/state/donburi/runtime"),
             shared: vec![home.join(".local/share")],
+            system: home.join("system"),
         }
     }
 
@@ -131,6 +143,7 @@ impl Paths {
                 *path = set;
             }
         }
+        paths.system = "/usr/share".into();
         let shared = std::env::var_os("XDG_DATA_DIRS").filter(|d| !d.is_empty());
         let shared = shared.unwrap_or_else(|| "/usr/local/share:/usr/share".into());
         paths.shared = std::iter::once(paths.data.clone())

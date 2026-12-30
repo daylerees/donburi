@@ -19,7 +19,7 @@ desktop
 notify-send one; until_true 'pgrep -x mako' && ok "without Donburi's help, mako starts by itself" || fail "mako did not start: this test proves nothing"
 donburi import --yes /src/tests/sessions/packages/sway >/dev/null || fail import
 id=$(donburi list | awk '{print $1}')
-donburi login-entry "$id" | grep -q "donburi isolate" && ok "the user is told" || fail "not told"
+donburi login-entry "$id" --print | grep -q "donburi isolate" && ok "the user is told" || fail "not told"
 donburi isolate "$id" | sed 's/^/    /'
 until_true '! pgrep -x mako' && ok "it is stopped" || fail "still running"
 timeout 5 notify-send two; sleep 0.5

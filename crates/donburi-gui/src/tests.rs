@@ -504,3 +504,58 @@ fn a_rice_is_found_in_the_pantry_and_imported() {
     gui.click("Update to it");
     assert_eq!(gui.app.field, "main:sam/moss");
 }
+
+#[test]
+fn environments_go_on_and_off_the_login_screen() {
+    let mut gui = Gui::with_example();
+    let entry = gui
+        .home
+        .join("system/wayland-sessions/donburi-donburi-quiet-forest.desktop");
+    gui.click("Add to login screen");
+    assert!(entry.exists() && gui.sees("Quiet Forest is on the login screen"));
+    gui.click("Take off login screen");
+    assert!(!entry.exists() && gui.sees("Quiet Forest is no longer on the login screen"));
+    gui.click("Add to login screen");
+    // Donburi has moved, or the environment has another name now.
+    fs::write(&entry, "old").unwrap();
+    gui.send(Message::Focused);
+    gui.click("Repair login screen entry");
+    assert!(fs::read_to_string(&entry).unwrap().contains("Exec="));
+    gui.click("Remove");
+    gui.send(Message::Submit);
+    assert!(
+        !entry.exists() && gui.app.items.is_empty(),
+        "no dead entry is left"
+    );
+}
+
+#[test]
+fn a_password_is_asked_for_only_where_the_desktop_cannot() {
+    let mut gui = Gui::with_example();
+    let mut wrong = donburi_core::store::Error::new("That password is not right. Try again");
+    wrong.password = true;
+    let effects = gui.app.step(Message::Go(Go::Login));
+    assert!(
+        matches!(&effects[..], [Effect::Run(job, _)] if matches!(**job, Job::Login { password: None, .. }))
+    );
+    let answer = |gui: &mut Gui| {
+        let result = Box::new(Err(wrong.clone()));
+        gui.send(Message::Done(result, crate::app::Kind::Asked));
+    };
+    answer(&mut gui);
+    assert!(gui.sees("Your password") && gui.app.notice.is_none());
+    gui.send(Message::Submit);
+    assert!(gui.app.busy.is_none(), "nothing was typed");
+    gui.send(Message::Password("guess".into()));
+    assert!(!gui.sees("guess"));
+    let effects = gui.app.step(Message::Submit);
+    assert!(
+        matches!(&effects[..], [Effect::Run(job, _)] if matches!(&**job, Job::Login { password: Some(p), on: true, .. } if p.0 == "guess"))
+    );
+    assert!(gui.app.password.is_empty(), "it is not kept");
+    answer(&mut gui);
+    assert!(gui.sees("Your password") && gui.app.notice.as_ref().is_some_and(|n| n.bad));
+    gui.send(Message::Password("right".into()));
+    gui.click("Cancel");
+    assert!(gui.app.password.is_empty() && matches!(gui.app.page, Page::Home));
+}

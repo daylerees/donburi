@@ -24,7 +24,7 @@ use iced::{
 };
 
 use crate::{
-    jobs::{Card, Done, Found, Item, Job, Programs, Shelf, cover},
+    jobs::{Card, Done, Found, Item, Job, Programs, Secret, Shelf, by_hand, cover},
     style,
 };
 
@@ -48,7 +48,17 @@ pub enum Page {
     Update,
     Changes(Arc<Update>),
     Use(Desktop, Vec<Change>),
-    Login(Vec<String>),
+    Remove,
+    /// Asks for the password, where the desktop has no window for that. Also gives the commands
+    /// that do the same in a terminal.
+    Password(Vec<String>),
+}
+
+/// What the password is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pending {
+    AddLogin,
+    TakeOffLogin,
     Remove,
 }
 
@@ -164,6 +174,9 @@ pub struct App {
     pub query: Query,
     /// The package that is looked at came from the pantry page, so going back leads there.
     from_pantry: bool,
+    /// Typed, and forgotten as soon as it was used or the page is left.
+    pub password: String,
+    pub pending: Option<Pending>,
     dark: bool,
 }
 
@@ -186,6 +199,7 @@ pub enum Message {
     OnlyScheme(Option<ColorScheme>),
     /// Fetch the pantries again, however new the list is.
     LookAgain,
+    Password(String),
     /// Fetch a rice from the pantry, by its address.
     Look(String),
     /// Goes ahead with the page: fetch, import, make, write, switch or remove.
@@ -218,6 +232,8 @@ pub enum Go {
     Use,
     Off,
     Login,
+    /// Take it off the login screen.
+    Logoff,
     Remove,
 }
 
@@ -266,6 +282,8 @@ impl App {
             shelf: None,
             query: Query::default(),
             from_pantry: false,
+            password: String::new(),
+            pending: None,
             dark: false,
         }
     }
@@ -309,7 +327,9 @@ impl App {
         // A new page is read from its top, and is ready to type in.
         let top = operation::snap_to(PAGE, scrollable::RelativeOffset::START);
         let focus = match self.page {
-            Page::Pantry | Page::Import | Page::Create | Page::Update => operation::focus(FIELD),
+            Page::Pantry | Page::Import | Page::Create | Page::Update | Page::Password(_) => {
+                operation::focus(FIELD)
+            }
             _ => Task::none(),
         };
         Task::batch([tasks, top.chain(focus)])
@@ -393,6 +413,8 @@ impl App {
         self.keep_choices = false;
         self.private_is_fine = false;
         self.from_pantry = false;
+        self.password.clear();
+        self.pending = None;
     }
 
     /// Goes back one page, which is the start unless a rice from the pantry was looked at.
@@ -578,6 +600,7 @@ impl App {
                 self.query.scheme = scheme;
                 return self.covers();
             }
+            Message::Password(text) => self.password = text,
             Message::LookAgain => {
                 let fetch = Some(Duration::ZERO);
                 return self.ask("Looking in the pantry", Job::Shelf { fetch });
@@ -688,7 +711,8 @@ impl App {
                     Job::Plan(Desktop::Environment(env.id().to_owned())),
                 );
             }
-            (Go::Login, Some(env)) => return self.ask("Making the entry", Job::Login(env)),
+            (Go::Login, Some(_)) => return self.privileged(Pending::AddLogin, None),
+            (Go::Logoff, Some(_)) => return self.privileged(Pending::TakeOffLogin, None),
             (Go::Details, Some(env)) => {
                 self.form = Form::of(&env);
                 self.page = Page::Details;
@@ -769,11 +793,33 @@ impl App {
                 };
                 self.ask("Updating", job)
             }
-            Page::Remove => match self.env() {
-                Some(env) => self.ask("Removing", Job::Remove(env)),
-                None => Vec::new(),
+            Page::Remove => self.privileged(Pending::Remove, None),
+            Page::Password(_) => match self.pending {
+                Some(what) if !self.password.is_empty() => {
+                    let password = Secret(std::mem::take(&mut self.password));
+                    self.privileged(what, Some(password))
+                }
+                _ => Vec::new(),
             },
-            Page::Home | Page::Export | Page::Login(_) => Vec::new(),
+            Page::Home | Page::Export => Vec::new(),
+        }
+    }
+
+    /// Something that changes the login screen. Without a password, the desktop asks for it.
+    fn privileged(&mut self, what: Pending, password: Option<Secret>) -> Vec<Effect> {
+        let Some(env) = self.env() else {
+            return Vec::new();
+        };
+        self.pending = Some(what);
+        match what {
+            Pending::Remove => self.ask("Removing", Job::Remove(env, password)),
+            Pending::AddLogin | Pending::TakeOffLogin => {
+                let on = what == Pending::AddLogin;
+                self.ask(
+                    "Changing the login screen",
+                    Job::Login { env, on, password },
+                )
+            }
         }
     }
 
@@ -802,6 +848,14 @@ impl App {
         self.choices.clone_from(&error.choices);
         if !self.choices.is_empty() {
             return;
+        }
+        if let (true, Some(what), Some(env)) = (error.password, self.pending, self.env()) {
+            // The first time this only means that the desktop has no window for it.
+            if !matches!(self.page, Page::Password(_)) {
+                let commands = by_hand(&self.paths, &env, what == Pending::AddLogin);
+                self.page = Page::Password(commands);
+                return;
+            }
         }
         let text = error.to_string();
         let mut lines = text.lines().map(str::to_owned);
@@ -946,9 +1000,16 @@ impl App {
                 self.tell("Removed", Vec::new());
                 reload()
             }
-            Done::Login(commands) => {
-                self.page = Page::Login(commands);
-                Vec::new()
+            Done::Login(name, on, notes) => {
+                self.home();
+                if on {
+                    let how = "Log out, and choose it from the list of sessions. Your current desktop stays as it is.";
+                    let lines = std::iter::once(how.to_owned()).chain(notes).collect();
+                    self.tell(format!("{name} is on the login screen"), lines);
+                } else {
+                    self.tell(format!("{name} is no longer on the login screen"), notes);
+                }
+                reload()
             }
             Done::Recovered => {
                 self.tell("Everything is as it was before", Vec::new());

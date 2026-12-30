@@ -11,6 +11,7 @@ pub mod details;
 pub mod docs;
 pub mod export;
 mod git;
+pub mod login;
 pub mod manifest;
 pub mod packages;
 pub mod pantry;

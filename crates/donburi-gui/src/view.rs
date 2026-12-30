@@ -3,6 +3,7 @@
 use donburi_core::{
     activation::{SelfStarter, State},
     details::LICENSES,
+    login,
     manifest::ColorScheme,
     packages::Need,
     pantry::News,
@@ -18,7 +19,7 @@ use iced::{
 };
 
 use crate::{
-    app::{App, Browse, CARDS, FIELD, Field, Go, Message, Notice, PAGE, Page},
+    app::{App, Browse, CARDS, FIELD, Field, Go, Message, Notice, PAGE, Page, Pending},
     art::Desk,
     jobs::{Card, Found, Item, Part, cover},
     style::{self, GAP},
@@ -137,7 +138,7 @@ impl App {
             Page::Update => self.update_from(),
             Page::Changes(update) => self.changes(update),
             Page::Use(to, changes) => self.confirm_use(to, changes),
-            Page::Login(commands) => self.login(commands),
+            Page::Password(commands) => self.password(commands),
             Page::Remove => self.confirm_remove(),
         };
         let page = container(page).padding([24, 32]).max_width(860);
@@ -367,11 +368,24 @@ impl App {
             None => self.free(Message::Go(Go::Use)),
         };
         let actions = row![
-            press(
-                "Add to login screen",
-                style::main_button,
-                self.free(Message::Go(Go::Login))
-            ),
+            match item.login {
+                login::State::Absent => press(
+                    "Add to login screen",
+                    style::main_button,
+                    self.free(Message::Go(Go::Login))
+                ),
+                login::State::Present => press(
+                    "Take off login screen",
+                    style::plain_button,
+                    self.free(Message::Go(Go::Logoff))
+                ),
+                // It was made by another version, or Donburi has moved.
+                login::State::Old => press(
+                    "Repair login screen entry",
+                    style::main_button,
+                    self.free(Message::Go(Go::Login))
+                ),
+            },
             press("Use on this desktop", style::plain_button, use_here),
             press(
                 "Update",
@@ -1186,15 +1200,29 @@ impl App {
         .into()
     }
 
-    fn login<'a>(&'a self, commands: &'a [String]) -> View<'a> {
+    fn password<'a>(&'a self, commands: &'a [String]) -> View<'a> {
+        let input = text_input("Password", &self.password)
+            .id(FIELD)
+            .secure(true)
+            .on_input_maybe(self.busy.is_none().then_some(Message::Password))
+            .on_submit_maybe(self.free(Message::Submit))
+            .size(15)
+            .padding(10);
+        let does = match self.pending {
+            Some(Pending::AddLogin) => "This adds the environment to the login screen.",
+            Some(Pending::TakeOffLogin) => "This takes the environment off the login screen.",
+            _ => {
+                "This environment is on the login screen, and is taken off it before it is removed."
+            }
+        };
         column![
-            title("Add to login screen"),
-            body(
-                "The environment then runs as its own session, and your current desktop stays as it is."
-            ),
-            self.commands("Run in a terminal. It asks for your password.", commands),
-            body("Then log out, and pick the environment from the list of sessions."),
-            press("Done", style::main_button, self.free(Message::Back)),
+            title("Your password"),
+            body(does),
+            small("Only an administrator can change the login screen, and this desktop has no password window of its own. Donburi gives your password to sudo, and does not keep it."),
+            input,
+            self.answers("Continue", style::main_button, !self.password.is_empty()),
+            (!commands.is_empty())
+                .then(|| self.commands("Or do that part yourself in a terminal", commands)),
         ]
         .spacing(16)
         .into()
@@ -1210,6 +1238,9 @@ impl App {
             body(
                 "This deletes the environment and every change you made to it. Export it first if you want to keep them."
             ),
+            self.item()
+                .is_some_and(|i| i.login != login::State::Absent)
+                .then(|| small("It is also taken off the login screen, for which you may be asked for your password.")),
             self.answers("Remove", style::danger_button, true),
         ]
         .spacing(16)

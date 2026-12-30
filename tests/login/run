@@ -1,0 +1,17 @@
+#!/bin/sh
+# Changes a real login screen folder with real passwords, through sudo and polkit, in Docker.
+# Usage: tests/login/run   Needs Docker 28 or newer.
+set -eu
+cd "$(dirname "$0")/../.."
+cargo build -q
+cargo build -q -p donburi-core --example login
+docker build -q -t donburi-sessions tests/sessions >/dev/null
+docker build -q -t donburi-startup tests/startup >/dev/null
+docker build -q -t donburi-login tests/login >/dev/null
+box=$(docker run -d --rm --cgroupns=private --security-opt writable-cgroups=true --tmpfs /run --tmpfs /tmp \
+    --cap-add=SYS_ADMIN -v "$PWD:/src:ro" donburi-login)
+trap 'docker kill "$box" >/dev/null' EXIT
+for _ in $(seq 100); do docker exec "$box" test -S /run/user/1000/bus && break; sleep 0.1; done
+timeout 60 docker exec -u tester -e HOME=/home/tester -e XDG_RUNTIME_DIR=/run/user/1000 \
+    -e DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus "$box" bash /src/tests/login/inside
+timeout 60 docker exec -u guest -e HOME=/home/guest "$box" bash /src/tests/login/inside guest

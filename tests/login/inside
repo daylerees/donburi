@@ -1,0 +1,42 @@
+#!/bin/bash
+# Runs in the container, as a user with a password.
+fail() { echo "  not ok: $1"; cat /tmp/said-"$USER" 2>/dev/null; exit 1; }
+ok() { echo "  ok: $1"; }
+USER=$(id -un)
+login() { /src/target/debug/examples/login "$@" /usr/bin/donburi >/tmp/said-"$USER" 2>&1; }
+said() { grep -q "$1" /tmp/said-"$USER"; }
+entry=/usr/share/wayland-sessions/donburi.desktop
+there() { [ -f $entry ]; }
+
+if [ "$1" = guest ]; then
+    there || fail "the entry from before should still be here"
+    echo guest | login password remove; there || fail "a guest changed it"
+    said "may not change" && ok "somebody who is not an administrator is told so" || fail "guest"
+    exit
+fi
+
+login window add; said "PASSWORD: " && ! there && ok "without a password window, it is asked for" || fail "no window"
+echo "wrong one" | login password add; said "PASSWORD: .*not right" && ! there && ok "a wrong password can be tried again" || fail "wrong password"
+echo "right one" | login password add && there && ok "the right one adds it" || fail "right password"
+[ "$(stat -c '%U %a' $entry)" = "root 644" ] && grep -q '^Exec=/usr/bin/donburi session$' $entry && ok "it belongs to root" || fail "entry"
+[ -L ~/.config/systemd/user/default.target.wants/donburi-recover.service ] && ok "recovery after a crash is on" || fail "recovery"
+echo "wrong one" | login password remove; there && ok "sudo does not remember the password" || fail "removed with a wrong password"
+echo "right one" | login password remove && ! there && ok "it is taken off" || fail "remove"
+
+# With a password window: polkit's own one for terminals stands in for it.
+with_window() {
+    rm -f /tmp/pid; (echo $BASHPID >/tmp/pid; until [ -e /tmp/go ]; do sleep 0.1; done; exec /src/target/debug/examples/login window "$2" /usr/bin/donburi >/tmp/said-"$USER" 2>&1) & local job=$!
+    until [ -s /tmp/pid ]; do sleep 0.1; done
+    (sleep 3; echo "$1"; sleep 4) | script -qec "pkttyagent --process $(cat /tmp/pid)" /dev/null >/tmp/agent 2>&1 & local agent=$!
+    sleep 1; touch /tmp/go; wait $job; local code=$?; kill $agent 2>/dev/null; rm -f /tmp/go; return $code
+}
+with_window "right one" add && there && ok "with a password window, that is used" || { cat /tmp/agent; fail "window"; }
+with_window "wrong one" remove; there && ! said "PASSWORD: " && ok "a wrong password there changes nothing" || { cat /tmp/agent; fail "window, wrong password"; }
+
+# The command line, which lets sudo ask in the terminal.
+mkdir -p ~/bin; cp /src/target/debug/donburi ~/bin/; export PATH=$HOME/bin:$PATH
+sh -c "donburi import --yes /src/examples/quiet-forest" >/dev/null || fail import
+type_it() { (sleep 1; echo "right one"; sleep 1) | script -qec "$1" /dev/null >/tmp/said-"$USER" 2>&1; }
+mine=/usr/share/wayland-sessions/donburi-donburi-quiet-forest.desktop
+type_it "donburi login-entry quiet-forest"; [ -f $mine ] && said "is on the login screen" && ok "the command adds one" || fail "command"
+sudo -K; type_it "donburi remove quiet-forest --yes"; [ ! -f $mine ] && [ -z "$(donburi list | grep forest)" ] && ok "removing an environment takes it off too" || fail "remove environment"
