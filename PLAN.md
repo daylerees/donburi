@@ -11,8 +11,11 @@ library sits under a CLI and an iced GUI.
   that need special handling.
 - **Only what is listed runs.** Components can be turned on and off. The user's choices are kept
   apart from the package.
-- **Environments are kept apart**, one folder each, and switched in with links in `~/.config`.
-  Many rices hard-code that path, so changing `XDG_CONFIG_HOME` would break them.
+- **Environments are their own login sessions**, one folder each. Programs are pointed at the
+  environment's config, so the user's normal desktop is left alone.
+- **Links in `~/.config` are the fallback**, for programs that cannot be pointed elsewhere and
+  rices that hard-code the path. They last until logout. Changing `XDG_CONFIG_HOME` for the
+  session would hide the settings of browsers and other apps.
 - **Every switch can be undone.** Files in the way are renamed beside themselves, never deleted,
   and each link is recorded before it is made. Tests interrupt a switch at every step.
 - **Imported code is not trusted.** Show autostart commands and packages first. Never run bundled
@@ -27,11 +30,17 @@ library sits under a CLI and an iced GUI.
    - [x] Package and adapter formats, checker, generated docs and schemas
    - [x] First twelve adapters
    - [x] Storage, linking, backup, rollback, recovery after a crash
-   - [x] Turning components on and off (links only; starting and stopping comes with step 2)
-2. **Switching** within one compositor: Hyprland, niri and Sway, with Quickshell and Waybar
+   - [x] Turning components on and off
+2. **Sessions**
+   - [x] `donburi session` on Hyprland, niri and Sway, with components started and stopped
+   - [x] Themes, fonts and cursors set for the session and returned after it
+   - [x] Login entries, and recovery after a crash
+   - [ ] Changing environment live during a session, or restarting into another compositor
+   - [ ] Tests under systemd with a real login screen
+   - [ ] Qt themes; stopping systemd and D-Bus from starting disabled components
 3. **Import and export**: `.rice` archives with checksums, plain folders, git, Stow, chezmoi and
    yadm layouts, privacy scan and review, installing packages, containers per distribution
-4. **Login entry** and switching between compositors, adding Umbriel and i3
+4. **More sessions**: Umbriel, i3 on a real X server
 5. **GUI** in iced
 6. **More adapters**, then window managers built from source
 7. **Full desktops** (Plasma, GNOME, COSMIC, Xfce), system-wide parts, Nix

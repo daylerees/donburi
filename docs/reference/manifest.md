@@ -84,6 +84,10 @@ One file or folder from the package and where it goes in the user's home.
   - `@DONBURI_CONFIG@`: the user's config folder
   - `@DONBURI_DATA@`: the user's data folder
   - `@DONBURI_LOCAL@`: the folder holding this package's `[local]` files
+- **`link`** (true or false, optional): Whether a Donburi session must link this into the home folder. Leave it out: Donburi links
+  it when the program cannot be pointed elsewhere, or when a file in the package mentions
+  the target's usual path. Set `true` if something else needs it there, such as a program
+  with the path built in. Set `false` if a mention is harmless.
 
 ## Component
 

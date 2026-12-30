@@ -22,6 +22,9 @@ file = "{config}/fuzzel/fuzzel.ini"
 language = "ini"
 include = "include={path}"
 
+[direct]
+arguments = ["--config", "{config-file}"]
+
 [commands]
 start = ["fuzzel"]
 check = ["fuzzel", "--check-config", "--config", "{config-file}"]

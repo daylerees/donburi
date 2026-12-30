@@ -279,6 +279,13 @@
           "description": "Set to `true` when the files contain `@DONBURI_...@` placeholders, which Donburi then\nfills in on each computer:\n\n- `@DONBURI_HOME@`: the user's home folder\n- `@DONBURI_CONFIG@`: the user's config folder\n- `@DONBURI_DATA@`: the user's data folder\n- `@DONBURI_LOCAL@`: the folder holding this package's `[local]` files",
           "type": "boolean",
           "default": false
+        },
+        "link": {
+          "description": "Whether a Donburi session must link this into the home folder. Leave it out: Donburi links\nit when the program cannot be pointed elsewhere, or when a file in the package mentions\nthe target's usual path. Set `true` if something else needs it there, such as a program\nwith the path built in. Set `false` if a mention is harmless.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       },
       "additionalProperties": false,

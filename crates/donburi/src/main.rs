@@ -2,7 +2,7 @@ use std::{io::Write, path::PathBuf, process::ExitCode};
 
 use clap::{Parser, Subcommand, ValueEnum};
 use donburi_core::{
-    adapter, check, docs,
+    adapter, check, docs, session,
     store::{Error, Paths, Store},
     switch::{self, Change, Desktop, Switcher},
 };
@@ -32,11 +32,21 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Run an environment as its own session, from a login screen or a console
+    Session {
+        /// Environment to run, if not the one used last
+        name: Option<String>,
+    },
+    /// Start the session's components. Run by the compositor
+    #[command(hide = true)]
+    SessionStarted,
+    /// Make a login screen entry, for one environment or for the one used last
+    LoginEntry { name: Option<String> },
     /// Go back to your own files, without any environment
     Off,
     /// Go back to what was in use before the last switch
     Rollback,
-    /// Put things right after an interrupted switch
+    /// Put things right after an interrupted switch or session
     Recover,
     /// Turn a component on
     Enable {
@@ -232,7 +242,29 @@ fn manage(command: Command) -> Result<String, Error> {
             linked(&Desktop::Original)
         }
         Command::Rollback => linked(&open()?.rollback()?),
-        Command::Recover => match open()?.recover()? {
+        Command::Session { name } => {
+            let name = name.or_else(|| session::last(&paths)).ok_or_else(|| {
+                Error::new("say which environment to run: `donburi session <name>`")
+            })?;
+            session::run(&store, &store.find(&name)?, &this()?)?;
+            String::new()
+        }
+        Command::SessionStarted => {
+            let id = std::env::var(session::VARIABLE)
+                .map_err(|_| Error::new("this is only for use inside a Donburi session"))?;
+            session::started(&store, &id)?;
+            String::new()
+        }
+        Command::LoginEntry { name } => {
+            let env = name.map(|n| store.find(&n)).transpose()?;
+            let entry = session::login_entry(&paths, env.as_ref(), &this()?)?;
+            format!(
+                "Made {}\nTo add it to the login screen, run:\n  {}\n",
+                entry.file.display(),
+                entry.commands.join("\n  ")
+            )
+        }
+        Command::Recover => match session::recover(&store)? {
             true => linked(&switch::status(&paths)?.current),
             false => "Nothing needs recovering\n".into(),
         },
@@ -255,6 +287,10 @@ fn manage(command: Command) -> Result<String, Error> {
     })
 }
 
+fn this() -> Result<PathBuf, Error> {
+    std::env::current_exe().map_err(|e| Error::new(format!("cannot find Donburi itself: {e}")))
+}
+
 fn remove_warning(id: &str, dir: &std::path::Path) -> Error {
     Error::new(format!(
         "this deletes {id} from {}, with any changes you made to it. Add --yes to confirm",
@@ -271,7 +307,7 @@ fn set_enabled(
 ) -> Result<String, Error> {
     let env = match (env, switch::status(paths)?.current) {
         (Some(name), _) => store.find(&name)?,
-        (None, Desktop::Environment(id)) => store.find(&id)?,
+        (None, Desktop::Environment(id) | Desktop::Session(id)) => store.find(&id)?,
         (None, Desktop::Original) => {
             return Err(Error::new(
                 "no environment is in use. Say which one with --env <name>",
@@ -289,7 +325,7 @@ fn status(paths: &Paths, store: &Store) -> Result<String, Error> {
     if let Some(previous) = &status.previous {
         out += &format!("Before that: {}\n", name(previous));
     }
-    if let Desktop::Environment(id) = &status.current {
+    if let Desktop::Environment(id) | Desktop::Session(id) = &status.current {
         let env = store.find(id)?;
         for component in env.manifest.components.keys() {
             out += &format!(
@@ -306,7 +342,7 @@ fn status(paths: &Paths, store: &Store) -> Result<String, Error> {
         out += &format!("Changed by another program: {}\n", path.display());
     }
     if status.interrupted {
-        out += "The last switch was interrupted. Run `donburi recover`\n";
+        out += "The last switch or session was interrupted. Run `donburi recover`\n";
     }
     Ok(out)
 }
@@ -314,7 +350,7 @@ fn status(paths: &Paths, store: &Store) -> Result<String, Error> {
 fn name(desktop: &Desktop) -> &str {
     match desktop {
         Desktop::Original => "your own files",
-        Desktop::Environment(id) => id,
+        Desktop::Environment(id) | Desktop::Session(id) => id,
     }
 }
 

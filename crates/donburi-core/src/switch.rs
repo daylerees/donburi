@@ -12,12 +12,15 @@ use std::{
     fs::{self, File},
     os::unix::fs::symlink,
     path::{Path, PathBuf},
+    thread::sleep,
+    time::{Duration, Instant},
 };
 
 use serde::{Deserialize, Serialize};
 
 use crate::{
     check::{self, Severity},
+    session,
     store::{Doing, Env, Error, Link, Paths, Result, Store, exists, read_toml, write_toml},
 };
 
@@ -27,8 +30,11 @@ use crate::{
 pub enum Desktop {
     /// The user's own files, with nothing from Donburi.
     Original,
-    /// An environment, by id.
+    /// An environment, by id, with every file linked.
     Environment(String),
+    /// A running Donburi session, by id. Only files that cannot be used from Donburi's own
+    /// folder are linked, and only until the session ends.
+    Session(String),
 }
 
 /// A link that was made, or was about to be.
@@ -51,6 +57,9 @@ struct State {
     /// Set while a switch is under way. Still set later only if it was interrupted.
     #[serde(default)]
     switching: bool,
+    /// Set during a session: what to return to when it ends.
+    #[serde(default)]
+    after_session: Option<Desktop>,
     #[serde(default)]
     links: Vec<Made>,
 }
@@ -61,6 +70,7 @@ impl Default for State {
             current: Desktop::Original,
             previous: None,
             switching: false,
+            after_session: None,
             links: Vec::new(),
         }
     }
@@ -71,7 +81,7 @@ impl Default for State {
 pub struct Status {
     pub current: Desktop,
     pub previous: Option<Desktop>,
-    /// A switch was cut short. `recover` puts `current` back.
+    /// A switch or session was cut short. `recover` puts `current` back.
     pub interrupted: bool,
     /// Links that are no longer in place, usually because a program replaced the file.
     pub replaced: Vec<PathBuf>,
@@ -112,7 +122,8 @@ pub fn status(paths: &Paths) -> Result<Status> {
     Ok(Status {
         current: state.current,
         previous: state.previous,
-        interrupted: state.switching,
+        interrupted: state.switching
+            || (state.after_session.is_some() && !session::is_running(paths)),
         replaced,
     })
 }
@@ -135,9 +146,16 @@ impl Switcher {
         fs::create_dir_all(&records).doing("create", &records)?;
         let path = records.join("lock");
         let lock = File::create(&path).doing("open", &path)?;
-        lock.try_lock().map_err(|_| {
-            Error::new("another Donburi command is running. Try again when it is done")
-        })?;
+        // Commands are short, and login may run `recover` and `session` at the same moment.
+        let end = Instant::now() + Duration::from_secs(2);
+        while lock.try_lock().is_err() {
+            if Instant::now() > end {
+                return Err(Error::new(
+                    "another Donburi command is running. Try again when it is done",
+                ));
+            }
+            sleep(Duration::from_millis(20));
+        }
         let state = read_toml(&records.join("state.toml"))?.unwrap_or_default();
         Ok(Switcher {
             store,
@@ -179,6 +197,13 @@ impl Switcher {
                 "the last switch was interrupted. Run `donburi recover` first",
             ));
         }
+        if self.state.after_session.is_some() {
+            return Err(Error::new(if session::is_running(&self.store.paths) {
+                "a Donburi session is running. Log out of it first"
+            } else {
+                "the last Donburi session did not end properly. Run `donburi recover` first"
+            }));
+        }
         Ok(())
     }
 
@@ -186,6 +211,7 @@ impl Switcher {
         match desktop {
             Desktop::Original => Ok(Vec::new()),
             Desktop::Environment(id) => self.store.load(id)?.links(&self.store.paths),
+            Desktop::Session(id) => session::links(&self.store.load(id)?, &self.store.paths),
         }
     }
 
@@ -249,9 +275,34 @@ impl Switcher {
         Ok(to)
     }
 
-    /// Turns a component on or off, and updates the links if its environment is in use.
-    pub fn set_enabled(&mut self, env: &Env, component: &str, on: bool) -> Result<()> {
+    /// Makes the few links a session needs.
+    pub(crate) fn begin_session(&mut self, env: &Env) -> Result<()> {
         self.ready()?;
+        sound(env)?;
+        let to = Desktop::Session(env.id().to_owned());
+        let links = self.links_of(&to)?;
+        self.apply(&to, &links)
+    }
+
+    /// Returns to what was in use before the session, also after a crash part-way. Returns
+    /// whether there was anything to do.
+    pub(crate) fn end_session(&mut self) -> Result<bool> {
+        let recovered = self.recover()?;
+        let Some(to) = self.state.after_session.clone() else {
+            return Ok(recovered);
+        };
+        let links = self.links_of(&to)?;
+        self.apply(&to, &links)?;
+        Ok(true)
+    }
+
+    /// Turns a component on or off, and updates the links if its environment is in use.
+    ///
+    /// During a session this only saves the choice, which then counts from the next one.
+    pub fn set_enabled(&mut self, env: &Env, component: &str, on: bool) -> Result<()> {
+        if !session::is_running(&self.store.paths) {
+            self.ready()?;
+        }
         let Some(c) = env.manifest.components.get(component) else {
             let known: Vec<_> = env.manifest.components.keys().map(String::as_str).collect();
             return Err(Error::new(format!(
@@ -293,7 +344,7 @@ impl Switcher {
     }
 
     /// Puts things right after an interrupted switch. Returns whether there was one.
-    pub fn recover(&mut self) -> Result<bool> {
+    pub(crate) fn recover(&mut self) -> Result<bool> {
         if !self.state.switching {
             return Ok(false);
         }
@@ -309,8 +360,13 @@ impl Switcher {
             .and_then(|()| {
                 let before = self.state.clone();
                 if self.state.current != *to {
-                    self.state.previous =
-                        Some(std::mem::replace(&mut self.state.current, to.clone()));
+                    let from = std::mem::replace(&mut self.state.current, to.clone());
+                    // Sessions come and go without counting as something to roll back to.
+                    if matches!(to, Desktop::Session(_)) {
+                        self.state.after_session = Some(from);
+                    } else if self.state.after_session.take().is_none() {
+                        self.state.previous = Some(from);
+                    }
                 }
                 self.state.switching = false;
                 self.save().inspect_err(|_| self.state = before)

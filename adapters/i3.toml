@@ -25,6 +25,13 @@ file = "{config}/i3/config"
 language = "i3"
 include = "include {path}"
 include-versions = ">=4.20"
+wrapper = """
+include {path}
+exec --no-startup-id {command}
+"""
+
+[direct]
+arguments = ["-c", "{config-file}"]
 
 [commands]
 reload = ["i3-msg", "reload"]

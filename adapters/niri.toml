@@ -19,6 +19,7 @@ version = ["niri", "--version"]
 [session]
 display = "wayland"
 command = ["niri-session"]
+command-without-systemd = ["niri", "--session"]
 desktop-name = "niri"
 
 [[config]]
@@ -26,6 +27,13 @@ file = "{config}/niri/config.kdl"
 language = "kdl"
 include = 'include "{path}"'
 include-versions = ">=25.11"
+wrapper = """
+include "{path}"
+spawn-sh-at-startup "{command}"
+"""
+
+[direct.variables]
+NIRI_CONFIG = "{config-file}"
 
 [commands]
 check = ["niri", "validate", "--config", "{config-file}"]

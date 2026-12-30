@@ -1,0 +1,74 @@
+#!/bin/bash
+# Runs in the container: one compositor's session, from start to finish and through a crash.
+name=$1
+if [ "$(id -u)" = 0 ]; then
+    chmod a+rw /dev/dri/renderD128
+    install -d -o tester -m 700 /run/tester
+    exec su tester -c "XDG_RUNTIME_DIR=/run/tester dbus-run-session -- bash $0 $name 2>/dev/null"
+fi
+fail() { echo "  not ok: $1"; echo "--- log"; tail -40 ~/session.log; cat ~/.local/state/donburi/logs/*.log 2>/dev/null | tail -20; exit 1; }
+ok() { echo "  ok: $1"; }
+wait_for() { for _ in $(seq 100); do eval "$2" >/dev/null 2>&1 && { ok "$1"; return; }; sleep 0.1; done; fail "$1"; }
+snapshot() { find ~/.config ~/bin -not -path '*/dconf*' | sort | while read -r f; do echo "$f $(readlink "$f") $([ -f "$f" ] && md5sum <"$f")"; done; }
+look() { dconf read /org/gnome/desktop/interface/color-scheme; }
+
+echo "$name"
+export PATH="$HOME/bin:$PATH"
+mkdir -p ~/bin ~/.config/{niri,hypr,sway,kitty,fuzzel,waybar}
+cp /src/target/debug/donburi ~/bin/
+for f in niri/config.kdl hypr/hyprland.lua sway/config kitty/kitty.conf fuzzel/fuzzel.ini waybar/config.jsonc; do echo "the user's own" >~/.config/$f; done
+dconf write /org/gnome/desktop/interface/color-scheme "'prefer-light'"
+package=/src/tests/sessions/packages/$name
+[ "$name" = niri ] && package=/src/examples/quiet-forest
+donburi import "$package" >/dev/null || fail import
+id=$(donburi list | awk '{print $1}')
+
+# The virtual screen that the session's compositor opens a window on.
+printf 'output HEADLESS-1 resolution 1280x720\n' >/tmp/outer
+WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 sway -c /tmp/outer >/tmp/outer.log 2>&1 &
+for _ in $(seq 50); do outer=$(cd /run/tester && ls -d wayland-? 2>/dev/null | head -1); [ -n "$outer" ] && break; sleep 0.1; done
+[ -n "$outer" ] || { cat /tmp/outer.log; exit 1; }
+
+# Hyprland needs a newer xdg_wm_base than Sway offers, so it gets a niri window to run in.
+if [ "$name" = hyprland ]; then
+    echo 'prefer-no-csd' >/tmp/outer.kdl
+    cp /usr/bin/niri /tmp/outer-niri
+    WAYLAND_DISPLAY=$outer /tmp/outer-niri -c /tmp/outer.kdl >/tmp/outer-niri.log 2>&1 &
+    for _ in $(seq 50); do
+        inner=$(cd /run/tester && ls -d wayland-? | grep -vx "$outer" | head -1); [ -n "$inner" ] && break; sleep 0.1
+    done
+    [ -n "$inner" ] || { tail -20 /tmp/outer-niri.log; exit 1; }
+    outer=$inner
+fi
+# `niri --session` ignores WAYLAND_DISPLAY, as it should on a real login, so drop that flag here.
+printf '#!/bin/sh\n[ "$1" = --session ] && shift\nexec /usr/bin/niri "$@"\n' >~/bin/niri
+chmod +x ~/bin/niri
+before=$(snapshot)
+
+start() { WAYLAND_DISPLAY=$outer setsid donburi session "$@" >~/session.log 2>&1 & session=$!; }
+running() { pgrep -x waybar && pgrep -x mako && [ "$(donburi status | head -1)" = "In use: $id" ]; }
+gone() { ! pgrep -x waybar && ! pgrep -x mako && ! pgrep -f session-started && ! kill -0 "$session"; }
+
+start "$id"
+wait_for "session and components start" running
+sleep 1
+tr '\0' ' ' </proc/$(pgrep -x waybar)/cmdline | grep -q 'donburi/envs/.*/live/config/waybar' && ok "waybar uses the environment's config" || fail "waybar config"
+[ "$(cat ~/.config/waybar/config.jsonc)" = "the user's own" ] && ok "the user's waybar config is in place" || fail "waybar was linked"
+[ "$(look)" = "'prefer-dark'" ] && ok "apps are dark" || fail "appearance: $(look)"
+tr '\0' '\n' </proc/$(pgrep -x waybar)/environ | grep -qE '^(SWAYSOCK|NIRI_SOCKET|HYPRLAND_INSTANCE_SIGNATURE)=.' && ok "components can reach the compositor" || fail "no compositor socket"
+grep -qiE 'NIRI_SOCKET was not set|Is .* running' ~/.local/state/donburi/logs/waybar.log && fail "waybar cannot reach the compositor"
+donburi session "$id" 2>&1 | grep -q "already running" && ok "a second session is refused" || fail "second session"
+donburi off 2>&1 | grep -q "session is running" && ok "switching is refused during a session" || fail "switch in session"
+kill -TERM "$session"
+wait_for "the session ends and components stop" gone
+[ "$(snapshot)" = "$before" ] && ok "the user's files are back" || { diff <(echo "$before") <(snapshot); fail "files"; }
+[ "$(look)" = "'prefer-light'" ] && ok "the user's look is back" || fail "look: $(look)"
+
+start # without a name: the one used last
+wait_for "the last environment starts without a name" running
+compositor=$(pgrep -P "$session")
+kill -KILL "$session" "$compositor"; pkill -KILL -x Hyprland; sleep 0.5
+donburi status | grep -q "donburi recover" && ok "a crash is noticed" || fail "crash not noticed"
+donburi recover >/dev/null || fail recover
+wait_for "recovery stops components" gone
+[ "$(snapshot)" = "$before" ] && [ "$(look)" = "'prefer-light'" ] && ok "recovery returns files and look" || { diff <(echo "$before") <(snapshot); fail "recovery"; }

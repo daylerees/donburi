@@ -37,6 +37,17 @@
       },
       "default": []
     },
+    "direct": {
+      "description": "How to make it use a config that is not in its usual place. A Donburi session then leaves\nthe user's own config alone. Without this, the config has to be linked into place.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Direct"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "commands": {
       "description": "How to run and control it.",
       "$ref": "#/$defs/Commands",
@@ -307,6 +318,16 @@
             "type": "string"
           }
         },
+        "command-without-systemd": {
+          "description": "Command to use where systemd is not running, if `command` needs it.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
         "desktop-name": {
           "description": "Value for `XDG_CURRENT_DESKTOP`.",
           "type": "string"
@@ -374,6 +395,13 @@
               "type": "null"
             }
           ]
+        },
+        "wrapper": {
+          "description": "Compositors only: contents of a small config that includes the package's config, then runs\na command once at startup. `{path}` is the package's config and `{command}` the command.\nDonburi writes it beside the config and starts the compositor with it, which is how\ncomponents start. A Donburi session is not possible without it.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "additionalProperties": false,
@@ -385,6 +413,59 @@
     "Versions": {
       "description": "A range of tool versions: one or more comparisons separated by commas, all of which must\nhold. Operators are `>=`, `>`, `<=`, `<` and `=`. Example: `\">=0.55, <0.57\"`.\n\nVersions are compared number by number, so `26.04` and `0.57.2` both work.",
       "type": "string"
+    },
+    "Direct": {
+      "description": "`[direct]`: pointing the program at a config anywhere on disk. Give `arguments`, `variables`\nor both. Both may contain `{config-file}`, `{config-dir}` and `{name}`.\n\nArguments only help when Donburi starts the program. An on-demand program, opened from a\nkeybind, needs `variables`.",
+      "type": "object",
+      "properties": {
+        "arguments": {
+          "description": "Arguments added to the end of the start command.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "variables": {
+          "description": "Environment variables, set for the whole session.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "optional": {
+          "description": "Arguments for further files, each added only if the package has that file.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OptionalFile"
+          },
+          "default": []
+        }
+      },
+      "additionalProperties": false
+    },
+    "OptionalFile": {
+      "description": "`[[direct.optional]]`: arguments for a file that may be missing.",
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "File name in the config folder, for example `style.css`.",
+          "type": "string"
+        },
+        "arguments": {
+          "description": "Arguments added when it exists.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "file",
+        "arguments"
+      ]
     },
     "Commands": {
       "description": "`[commands]`: running and controlling the program. Leave out what it cannot do.",

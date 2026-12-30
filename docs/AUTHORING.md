@@ -3,9 +3,9 @@
 This guide is for people and language models. `donburi docs` prints it together with every
 key's reference and the list of known programs, so one command gives a model all it needs.
 
-> **Status:** this early version checks, imports and switches packages by linking their files.
-> It does not yet install packages, start or stop programs, apply `[appearance]` or
-> `[environment] variables`, or export. The format may still change before 1.0.
+> **Status:** this early version checks and imports packages, and runs them as login sessions on
+> Hyprland, niri and Sway. It does not yet install programs or export packages. The format may
+> still change before 1.0.
 
 ## What a package is
 
@@ -65,6 +65,18 @@ files = [{ source = "files/sway/config", target = "{config}/sway/config" }]
 - **Claim narrow paths.** Map `{config}/niri/config.kdl`, never `{config}` itself. Two maps must
   not overlap.
 - **Do not guess.** Leave out package names and keys you cannot confirm.
+
+## Do not rely on ~/.config
+
+A package runs as its own login session, straight from Donburi's folder, so that the user's own
+config stays in place. Write configs that work from any folder:
+
+- Include neighbouring files by relative path: `include "colors.kdl"`, `@import "colors.css"`.
+- Avoid writing `~/.config/...` in configs and scripts. If a file does mention such a path,
+  Donburi notices and links that folder into place until logout. This works, but touches more of
+  the user's files.
+- Use `link = true` in a file map only when something Donburi cannot see needs the usual path,
+  such as a program with the path built in.
 
 ## Two kinds of placeholder
 

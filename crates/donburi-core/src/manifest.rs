@@ -175,6 +175,11 @@ pub struct FileMap {
     /// - `@DONBURI_LOCAL@`: the folder holding this package's `[local]` files
     #[serde(default)]
     pub template: bool,
+    /// Whether a Donburi session must link this into the home folder. Leave it out: Donburi links
+    /// it when the program cannot be pointed elsewhere, or when a file in the package mentions
+    /// the target's usual path. Set `true` if something else needs it there, such as a program
+    /// with the path built in. Set `false` if a mention is harmless.
+    pub link: Option<bool>,
 }
 
 /// `[appearance]`: look of GTK and Qt apps. Leave out anything the package does not decide.

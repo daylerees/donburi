@@ -24,6 +24,13 @@ desktop-name = "sway"
 file = "{config}/sway/config"
 language = "sway"
 include = "include {path}"
+wrapper = """
+include {path}
+exec {command}
+"""
+
+[direct]
+arguments = ["--config", "{config-file}"]
 
 [commands]
 reload = ["swaymsg", "reload"]

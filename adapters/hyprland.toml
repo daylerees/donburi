@@ -27,12 +27,23 @@ file = "{config}/hypr/hyprland.lua"
 language = "lua"
 versions = ">=0.55"
 include = 'dofile("{path}")'
+wrapper = '''
+dofile("{path}")
+hl.on("hyprland.start", function() hl.exec_cmd("{command}") end)
+'''
 
 [[config]]
 file = "{config}/hypr/hyprland.conf"
 language = "hyprlang"
 versions = "<0.57"
 include = "source = {path}"
+wrapper = """
+source = {path}
+exec-once = {command}
+"""
+
+[direct]
+arguments = ["--", "--config", "{config-file}"]
 
 [commands]
 reload = ["hyprctl", "reload"]

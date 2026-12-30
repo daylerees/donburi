@@ -1,0 +1,22 @@
+#!/bin/sh
+# Runs real Sway, niri and Hyprland sessions inside a virtual screen, in Docker.
+# Usage: tests/sessions/run [sway|niri|hyprland ...]   Needs Docker and a GPU render node.
+set -eu
+cd "$(dirname "$0")/../.."
+cargo build -q
+docker build -q -t donburi-sessions tests/sessions >/dev/null
+[ $# -gt 0 ] || set -- sway niri hyprland
+out=$(mktemp -d)
+for name in "$@"; do
+    ( code=0; timeout 90 docker run --rm --cap-add=SYS_NICE --device /dev/dri/renderD128 \
+        -v "$PWD:/src:ro" donburi-sessions bash /src/tests/sessions/inside "$name" >"$out/$name" 2>&1 || code=$?
+      echo $code >"$out/$name.code" ) &
+done
+wait
+failed=0
+for name in "$@"; do
+    cat "$out/$name"
+    [ "$(cat "$out/$name.code")" = 0 ] || { echo "FAILED: $name"; failed=1; }
+done
+rm -rf "$out"
+exit $failed

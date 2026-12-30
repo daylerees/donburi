@@ -23,6 +23,10 @@ file = "{config}/waybar/config.jsonc"
 language = "jsonc"
 include = '"include": ["{path}"]'
 
+[direct]
+arguments = ["--config", "{config-file}"]
+optional = [{ file = "style.css", arguments = ["--style", "{config-dir}/style.css"] }]
+
 [commands]
 start = ["waybar"]
 reload = ["pkill", "-USR2", "-x", "waybar"]

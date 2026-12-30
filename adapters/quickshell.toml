@@ -22,6 +22,9 @@ version = ["qs", "--version"]
 file = "{config}/quickshell/{name}/shell.qml"
 language = "qml"
 
+[direct]
+arguments = ["-p", "{config-dir}"]
+
 [commands]
 start = ["qs", "-c", "{name}"]
 stop = ["qs", "kill", "-c", "{name}"]

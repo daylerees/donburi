@@ -3,7 +3,8 @@
 //! ```text
 //! <data>/donburi/envs/<author>/<package>/
 //!   package/       the package as it was imported, never changed
-//!   live/          the copy that is linked into the home folder, placeholders filled in
+//!   live/          the copy that is used, placeholders filled in and laid out like the home
+//!                  folder: config/, data/ and home/ hold what targets call {config} and so on
 //!   local/         files from the manifest's [local] tables
 //!   settings.toml  which components the user turned on or off
 //! <state>/donburi/
@@ -123,7 +124,7 @@ impl Paths {
     }
 
     /// Turns a checked `target` such as `{config}/waybar` into a full path.
-    fn resolve(&self, target: &str) -> Result<PathBuf> {
+    pub(crate) fn resolve(&self, target: &str) -> Result<PathBuf> {
         [
             ("{config}/", &self.config),
             ("{data}/", &self.data),
@@ -188,6 +189,11 @@ impl Env {
         manifest
     }
 
+    /// Where the files for a target such as `{config}/waybar` are kept.
+    pub(crate) fn live(&self, target: &str) -> PathBuf {
+        live(&self.dir, target)
+    }
+
     /// Every link this environment needs. Disabled components have none.
     pub fn links(&self, paths: &Paths) -> Result<Vec<Link>> {
         let manifest = self.effective();
@@ -205,7 +211,7 @@ impl Env {
             .map(|f| {
                 Ok(Link {
                     target: paths.resolve(&f.target)?,
-                    source: self.dir.join("live").join(&f.source),
+                    source: self.live(&f.target),
                 })
             })
             .collect()
@@ -331,7 +337,6 @@ impl Store {
 
     fn build(&self, m: &Manifest, from: &Path, new: &Path, dir: &Path) -> Result<()> {
         copy(from, &new.join("package"), from)?;
-        copy(from, &new.join("live"), from)?;
         let local = new.join("local");
         fs::create_dir_all(&local).doing("create", &local)?;
         for l in m.local.values() {
@@ -345,15 +350,16 @@ impl Store {
             ("@DONBURI_LOCAL@", text(&dir.join("local"))?),
         ];
         let components = m.components.values().flat_map(|c| &c.files);
-        for f in m
-            .environment
-            .files
-            .iter()
-            .chain(components)
-            .chain(&m.files)
-            .filter(|f| f.template)
-        {
-            fill_in(&new.join("live").join(&f.source), &values)?;
+        for f in m.environment.files.iter().chain(components).chain(&m.files) {
+            let live = live(new, &f.target);
+            if let Some(parent) = live.parent() {
+                fs::create_dir_all(parent).doing("create", parent)?;
+            }
+            let source = from.join(&f.source).canonicalize().doing("read", from)?;
+            copy_live(&source, &live, &source, 0)?;
+            if f.template {
+                fill_in(&live, &values)?;
+            }
         }
         Ok(())
     }
@@ -424,6 +430,45 @@ fn copy(from: &Path, to: &Path, root: &Path) -> Result<()> {
             from.display()
         )))
     }
+}
+
+/// Where a target's files are inside an environment's folder.
+fn live(dir: &Path, target: &str) -> PathBuf {
+    dir.join("live").join(target.replace(['{', '}'], ""))
+}
+
+/// Copies one mapped file or folder. Links that leave it would break in their new place, so
+/// what they lead to is copied instead. The package has already been checked by [`copy`].
+fn copy_live(from: &Path, to: &Path, root: &Path, depth: usize) -> Result<()> {
+    if depth > 64 {
+        return Err(Error::new(format!(
+            "{} is nested too deeply, or links to itself",
+            from.display()
+        )));
+    }
+    if from.symlink_metadata().doing("read", from)?.is_symlink() {
+        let real = from.canonicalize().doing("read", from)?;
+        if real.starts_with(root) {
+            let link = fs::read_link(from).doing("read", from)?;
+            return std::os::unix::fs::symlink(link, to).doing("create", to);
+        }
+        if from.starts_with(&real) {
+            return Err(Error::new(format!(
+                "{} links to a folder it is in",
+                from.display()
+            )));
+        }
+        return copy_live(&real, to, &real, depth + 1);
+    }
+    if from.is_dir() {
+        fs::create_dir_all(to).doing("create", to)?;
+        for entry in fs::read_dir(from).doing("read", from)? {
+            let entry = entry.doing("read", from)?;
+            copy_live(&entry.path(), &to.join(entry.file_name()), root, depth + 1)?;
+        }
+        return Ok(());
+    }
+    fs::copy(from, to).map(drop).doing("copy", from)
 }
 
 /// Replaces placeholders in a file, or in every text file in a folder.

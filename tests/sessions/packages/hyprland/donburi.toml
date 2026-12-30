@@ -1,0 +1,22 @@
+# Used by tests/sessions/run.
+format = 1
+
+[package]
+id = "donburi-tests/hyprland"
+name = "Test hyprland"
+version = "0.1.0"
+summary = "Test package."
+authors = ["donburi"]
+
+[environment]
+compositor = "hyprland"
+files = [{ source = "files/hyprland", target = "{config}/hypr" }]
+
+[components.waybar]
+files = [{ source = "files/waybar", target = "{config}/waybar" }]
+
+[components.mako]
+files = [{ source = "files/mako", target = "{config}/mako" }]
+
+[appearance]
+color-scheme = "dark"

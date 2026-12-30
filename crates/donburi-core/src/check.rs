@@ -135,6 +135,11 @@ pub fn check_manifest(m: &Manifest, dir: &Path, publish: bool) -> Vec<Problem> {
     r.problems
 }
 
+/// The adapters a package can use: the built-in ones and its own.
+pub fn adapters(dir: &Path) -> BTreeMap<String, Adapter> {
+    load_adapters(dir, &mut Report::default())
+}
+
 fn load_adapters(dir: &Path, r: &mut Report) -> BTreeMap<String, Adapter> {
     let mut all = adapter::built_in();
     let Ok(entries) = fs::read_dir(dir.join("adapters")) else {
@@ -214,6 +219,14 @@ pub fn check_adapter(a: &Adapter) -> Vec<String> {
     for path in a.config.iter().map(|c| &c.file).chain(&a.private.files) {
         if let Err(e) = target(path) {
             out.push(format!("`{path}` {e}"));
+        }
+    }
+    for wrapper in a.config.iter().filter_map(|c| c.wrapper.as_ref()) {
+        if !wrapper.contains("{path}") || !wrapper.contains("{command}") {
+            out.push("a wrapper needs both {path} and {command}".into());
+        }
+        if a.direct.is_none() {
+            out.push("a wrapper is only useful with a [direct] table".into());
         }
     }
     let c = &a.commands;

@@ -442,3 +442,50 @@ fn import_refuses_bad_packages_and_leaves_nothing() {
     );
     assert_eq!(home.store.list().unwrap().len(), 2);
 }
+
+/// Interrupts starting and ending a session at every step, over the user's own files and over
+/// an environment that was already linked.
+#[test]
+fn a_crash_at_any_step_of_a_session_is_recoverable() {
+    let mut tried = 0;
+    for under in [Desktop::Original, env("t/one")] {
+        for at in 0.. {
+            let home = Home::new();
+            let mut s = home.open();
+            s.switch(&under).unwrap();
+            let before = home.snapshot();
+            let previous = s.state.previous.clone();
+            s.fault = Some((at, true));
+            let two = home.store.find("t/two").unwrap();
+            let ended = s.begin_session(&two).and_then(|()| s.end_session());
+            drop(s);
+            let mut s = home.open();
+            s.end_session().unwrap();
+            assert_eq!(home.snapshot(), before, "over {under:?}, step {at}");
+            assert_eq!(s.state.current, under);
+            assert_eq!(
+                s.state.previous, previous,
+                "sessions are not something to roll back to"
+            );
+            tried += 1;
+            if ended.is_ok() {
+                break;
+            }
+        }
+    }
+    assert!(tried > 15, "only {tried} steps were tried");
+}
+
+#[test]
+fn a_session_that_crashed_blocks_switching_until_recovered() {
+    let home = Home::new();
+    let original = home.snapshot();
+    let two = home.store.find("t/two").unwrap();
+    home.open().begin_session(&two).unwrap();
+    assert!(status(&home.store.paths).unwrap().interrupted);
+    let error = home.open().switch(&env("t/one")).unwrap_err().to_string();
+    assert!(error.contains("donburi recover"), "{error}");
+    assert!(session::recover(&home.store).unwrap());
+    assert_eq!(home.snapshot(), original);
+    assert!(!session::recover(&home.store).unwrap());
+}

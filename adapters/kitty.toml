@@ -19,6 +19,9 @@ file = "{config}/kitty/kitty.conf"
 language = "kitty"
 include = "include {path}"
 
+[direct.variables]
+KITTY_CONFIG_DIRECTORY = "{config-dir}"
+
 [commands]
 start = ["kitty"]
 reload = ["pkill", "-USR1", "-x", "kitty"]

@@ -32,6 +32,9 @@ pub struct Adapter {
     /// format between versions, newest first.
     #[serde(default)]
     pub config: Vec<Config>,
+    /// How to make it use a config that is not in its usual place. A Donburi session then leaves
+    /// the user's own config alone. Without this, the config has to be linked into place.
+    pub direct: Option<Direct>,
     /// How to run and control it.
     #[serde(default)]
     pub commands: Commands,
@@ -94,6 +97,35 @@ pub struct Detect {
     pub version: Option<Vec<String>>,
 }
 
+/// `[direct]`: pointing the program at a config anywhere on disk. Give `arguments`, `variables`
+/// or both. Both may contain `{config-file}`, `{config-dir}` and `{name}`.
+///
+/// Arguments only help when Donburi starts the program. An on-demand program, opened from a
+/// keybind, needs `variables`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Direct {
+    /// Arguments added to the end of the start command.
+    #[serde(default)]
+    pub arguments: Vec<String>,
+    /// Environment variables, set for the whole session.
+    #[serde(default)]
+    pub variables: BTreeMap<String, String>,
+    /// Arguments for further files, each added only if the package has that file.
+    #[serde(default)]
+    pub optional: Vec<OptionalFile>,
+}
+
+/// `[[direct.optional]]`: arguments for a file that may be missing.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct OptionalFile {
+    /// File name in the config folder, for example `style.css`.
+    pub file: String,
+    /// Arguments added when it exists.
+    pub arguments: Vec<String>,
+}
+
 /// `[session]`: starting a compositor or window manager.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
@@ -102,6 +134,8 @@ pub struct Session {
     pub display: Display,
     /// Command a login screen would run.
     pub command: Vec<String>,
+    /// Command to use where systemd is not running, if `command` needs it.
+    pub command_without_systemd: Option<Vec<String>>,
     /// Value for `XDG_CURRENT_DESKTOP`.
     pub desktop_name: String,
 }
@@ -132,6 +166,11 @@ pub struct Config {
     pub include: Option<String>,
     /// Program versions in which `include` works. Leave out if all versions here do.
     pub include_versions: Option<Versions>,
+    /// Compositors only: contents of a small config that includes the package's config, then runs
+    /// a command once at startup. `{path}` is the package's config and `{command}` the command.
+    /// Donburi writes it beside the config and starts the compositor with it, which is how
+    /// components start. A Donburi session is not possible without it.
+    pub wrapper: Option<String>,
 }
 
 /// `[commands]`: running and controlling the program. Leave out what it cannot do.

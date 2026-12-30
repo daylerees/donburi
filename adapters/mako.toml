@@ -21,6 +21,9 @@ file = "{config}/mako/config"
 language = "ini"
 include = "include={path}"
 
+[direct]
+arguments = ["--config", "{config-file}"]
+
 [commands]
 start = ["mako"]
 reload = ["makoctl", "reload"]

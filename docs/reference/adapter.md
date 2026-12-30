@@ -18,6 +18,8 @@ path of the main config file), `{config-dir}` (its folder) and `{name}` (the com
 - **`session`** ([Session](#session), optional): How to start a session. Compositors and window managers only, and required for them.
 - **`config`** (list of [Config](#config), optional): Where its config lives. Give one `[[config]]` per format if the program has changed
   format between versions, newest first.
+- **`direct`** ([Direct](#direct), optional): How to make it use a config that is not in its usual place. A Donburi session then leaves
+  the user's own config alone. Without this, the config has to be linked into place.
 - **`commands`** ([Commands](#commands), optional): How to run and control it.
 - **`activation`** ([Activation](#activation), optional): Ways the system may start it without being asked.
 - **`packages`** (table of list of string, optional): Package names per distribution.
@@ -51,6 +53,7 @@ path of the main config file), `{config-dir}` (its folder) and `{name}` (the com
 
 - **`display`** ([Display](#display), required): Display system.
 - **`command`** (list of string, required): Command a login screen would run.
+- **`command-without-systemd`** (list of string, optional): Command to use where systemd is not running, if `command` needs it.
 - **`desktop-name`** (string, required): Value for `XDG_CURRENT_DESKTOP`.
 
 ## Config
@@ -64,6 +67,29 @@ path of the main config file), `{config-dir}` (its folder) and `{name}` (the com
 - **`include`** (string, optional): The line that includes another file, with `{path}` where its path goes, for example
   `include "{path}"`. Leave out if it cannot include files.
 - **`include-versions`** ([Versions](#versions), optional): Program versions in which `include` works. Leave out if all versions here do.
+- **`wrapper`** (string, optional): Compositors only: contents of a small config that includes the package's config, then runs
+  a command once at startup. `{path}` is the package's config and `{command}` the command.
+  Donburi writes it beside the config and starts the compositor with it, which is how
+  components start. A Donburi session is not possible without it.
+
+## Direct
+
+`[direct]`: pointing the program at a config anywhere on disk. Give `arguments`, `variables`
+or both. Both may contain `{config-file}`, `{config-dir}` and `{name}`.
+
+Arguments only help when Donburi starts the program. An on-demand program, opened from a
+keybind, needs `variables`.
+
+- **`arguments`** (list of string, optional): Arguments added to the end of the start command.
+- **`variables`** (table of string, optional): Environment variables, set for the whole session.
+- **`optional`** (list of [OptionalFile](#optionalfile), optional): Arguments for further files, each added only if the package has that file.
+
+## OptionalFile
+
+`[[direct.optional]]`: arguments for a file that may be missing.
+
+- **`file`** (string, required): File name in the config folder, for example `style.css`.
+- **`arguments`** (list of string, required): Arguments added when it exists.
 
 ## Commands
 
