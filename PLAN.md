@@ -59,7 +59,7 @@ library sits under a CLI and an iced GUI.
    - [ ] Packages for distributions
 6. **More adapters**, mainly compositors, then window managers built from source
 7. **Full desktops** (Plasma, GNOME, COSMIC, Xfce), system-wide parts, Nix
-8. **Marketplace**: public index, publishing, signatures, reports and takedowns
+8. **Marketplace**: an index of rices in their own repositories. See [the plan](docs/MARKETPLACE.md)
 
 ## Known hard parts
 
