@@ -25,6 +25,7 @@ desktop-name = "niri"
 [[config]]
 file = "{config}/niri/config.kdl"
 language = "kdl"
+autostart = ["spawn-at-startup", "spawn-sh-at-startup"]
 include = 'include "{path}"'
 include-versions = ">=25.11"
 wrapper = """

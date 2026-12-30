@@ -396,6 +396,14 @@
             }
           ]
         },
+        "autostart": {
+          "description": "Compositors only: words that mark a line as starting a program with the session, for\nexample `spawn-at-startup`. Shown to people before they import a package, and used to work\nout what plain dotfiles start.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
         "wrapper": {
           "description": "Compositors only: contents of a small config that includes the package's config, then runs\na command once at startup. `{path}` is the package's config and `{command}` the command.\nDonburi writes it beside the config and starts the compositor with it, which is how\ncomponents start. A Donburi session is not possible without it.",
           "type": [

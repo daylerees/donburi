@@ -52,6 +52,29 @@ fn dconf(arguments: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
+/// The look in use now. Leaves out what the user has not set.
+pub(crate) fn current() -> Appearance {
+    let read = |key: &str| {
+        let value = dconf(&["read", &format!("{FOLDER}{key}")]).ok()?;
+        let value = value.trim_matches('\'').replace("\\'", "'");
+        (!value.is_empty()).then_some(value)
+    };
+    Appearance {
+        color_scheme: read("color-scheme").and_then(|v| match v.as_str() {
+            "prefer-dark" => Some(ColorScheme::Dark),
+            "prefer-light" => Some(ColorScheme::Light),
+            _ => None,
+        }),
+        gtk_theme: read("gtk-theme"),
+        icon_theme: read("icon-theme"),
+        cursor_theme: read("cursor-theme"),
+        cursor_size: read("cursor-size").and_then(|v| v.parse().ok()),
+        font: read("font-name"),
+        monospace_font: read("monospace-font-name"),
+        palette: BTreeMap::new(),
+    }
+}
+
 /// Applies a look, keeping the old values. Call [`restore`] first if an old record may exist.
 pub(crate) fn apply(paths: &Paths, look: &Appearance) -> Result<()> {
     let values = values(look);

@@ -1,8 +1,20 @@
-use std::{io::Write, path::PathBuf, process::ExitCode};
+use std::{
+    io::{IsTerminal, Write},
+    path::PathBuf,
+    process::ExitCode,
+};
 
 use clap::{Parser, Subcommand, ValueEnum};
 use donburi_core::{
-    adapter, check, docs, session,
+    adapter, check,
+    convert::{self, Options},
+    docs,
+    export::{self, Draft},
+    manifest::Manifest,
+    packages,
+    privacy::Identity,
+    session,
+    source::{self, Review},
     store::{Error, Paths, Store},
     switch::{self, Change, Desktop, Switcher},
 };
@@ -23,8 +35,42 @@ enum Command {
     List,
     /// Show what is in use, and any problems
     Status,
-    /// Import a package folder. Links and runs nothing
-    Import { dir: PathBuf },
+    /// Import a package or someone's dotfiles: a folder, a .rice file or a git address
+    Import {
+        /// Such as `forest.rice` or `https://example.com/them/dotfiles#branch`
+        from: String,
+        #[command(flatten)]
+        guess: Guess,
+        /// Do not ask before importing
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Make an environment from the desktop you use now. Only reads your files
+    Create {
+        /// Name for it, as `author/package` or just `package`
+        name: String,
+        /// Compositor to take, if not the one running
+        #[arg(long)]
+        compositor: Option<String>,
+    },
+    /// Make a .rice file to share, after showing what it will contain
+    Export {
+        name: String,
+        /// File to write. Named after the package if left out
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+        /// Do not ask before writing
+        #[arg(long)]
+        yes: bool,
+        /// Write it even though something looks private
+        #[arg(long)]
+        allow_private: bool,
+        /// Make the components you turned on or off the package's defaults
+        #[arg(long)]
+        keep_choices: bool,
+    },
+    /// Show which programs an environment needs, and how to install them here
+    Packages { name: String },
     /// Switch to an environment
     Switch {
         name: String,
@@ -95,6 +141,17 @@ enum Command {
     },
 }
 
+/// For files that have no donburi.toml
+#[derive(clap::Args)]
+struct Guess {
+    /// Name for dotfiles without a donburi.toml, as `author/package`
+    #[arg(long)]
+    id: Option<String>,
+    /// Compositor to take, if dotfiles have several
+    #[arg(long)]
+    compositor: Option<String>,
+}
+
 #[derive(Clone, Copy, ValueEnum)]
 enum Page {
     /// Guide, both references and the adapter list
@@ -155,9 +212,9 @@ fn main() -> ExitCode {
             }
         },
         command => match manage(command) {
-            Ok(text) => text,
+            Ok(text) => plain(&text),
             Err(e) => {
-                eprintln!("error: {e}");
+                eprintln!("error: {}", plain(&e.to_string()));
                 return ExitCode::FAILURE;
             }
         },
@@ -199,8 +256,22 @@ fn manage(command: Command) -> Result<String, Error> {
                 .collect()
         }
         Command::Status => status(&paths, &store)?,
-        Command::Import { dir } => {
-            let env = store.import(&dir)?;
+        Command::Import { from, guess, yes } => {
+            let options = Options {
+                id: guess.id,
+                compositor: guess.compositor,
+                origin: None,
+            };
+            let package = source::open(&paths, &from, options)?;
+            let (manifest, review) = source::review(&package.dir)?;
+            print!(
+                "{}",
+                plain(&describe_package(&manifest, &review, &package.notes))
+            );
+            if !yes {
+                confirm("Import it? Nothing runs until you start a session.")?;
+            }
+            let env = store.import(&package.dir)?;
             let local: String = env
                 .manifest
                 .local
@@ -219,8 +290,99 @@ fn manage(command: Command) -> Result<String, Error> {
                 format!("Fill in for this computer:\n{local}")
             };
             format!(
-                "Imported {}. Nothing is linked yet.\n{local}Use it with `donburi switch {0}`\n",
+                "Imported {}. Nothing is linked yet.\n{local}Start it with `donburi session {0}`, or see what it needs with `donburi packages {0}`\n",
                 env.id()
+            )
+        }
+        Command::Create { name, compositor } => {
+            let id = if name.contains('/') {
+                name
+            } else {
+                format!("local/{name}")
+            };
+            let made = convert::capture(
+                &paths,
+                &Options {
+                    id: Some(id),
+                    compositor,
+                    origin: None,
+                },
+            )?;
+            let env = store.import(made.folder.path())?;
+            let live = env.dir.join("live");
+            format!(
+                "Made {0} from a copy of your files:\n  {1}\n{2}Try it with `donburi session {0}`, or share it with `donburi export {0}`\n",
+                env.id(),
+                live.display(),
+                list("To know", &made.notes)
+            )
+        }
+        Command::Export {
+            name,
+            output,
+            yes,
+            allow_private,
+            keep_choices,
+        } => {
+            let env = store.find(&name)?;
+            let draft = export::draft(&store, &env, Identity::current(), keep_choices)?;
+            print!("{}", plain(&describe_draft(&draft)));
+            if env.manifest.package.license.is_none() {
+                println!(
+                    "No licence is set, so others may not reuse it. If it is not all yours, ask its author first"
+                );
+            }
+            if !draft.search.findings.is_empty() && !allow_private {
+                return Err(Error::new(format!(
+                    "nothing was written, because of what looks private above. Change it in {}, or add --allow-private if it is fine to share",
+                    env.dir.join("live").display()
+                )));
+            }
+            let package = &env.manifest.package;
+            let output = output.unwrap_or_else(|| {
+                format!("{}-{}.rice", package.id.replace('/', "-"), package.version).into()
+            });
+            if output.exists() {
+                return Err(Error::new(format!("{} already exists", output.display())));
+            }
+            if !yes {
+                confirm("Write it? Anyone you give it to can read all of this.")?;
+            }
+            draft.write(&output)?;
+            format!("Wrote {}\n", output.display())
+        }
+        Command::Packages { name } => {
+            let distro = packages::distro()
+                .ok_or_else(|| Error::new("Donburi does not know this distribution's packages"))?;
+            let needs = packages::needs(&store.find(&name)?, distro)?;
+            let lines = |needs: &[packages::Need]| -> Vec<String> {
+                let known = |n: &packages::Need| {
+                    if n.packages.is_some() {
+                        ""
+                    } else {
+                        " (no package known here)"
+                    }
+                };
+                needs
+                    .iter()
+                    .map(|n| format!("{}{}: {}", n.name, known(n), n.reason))
+                    .collect()
+            };
+            let commands = needs.commands(distro);
+            let missing = list("Not installed", &lines(&needs.missing));
+            let missing = if missing.is_empty() {
+                "Every program Donburi knows is installed\n".into()
+            } else {
+                missing
+            };
+            format!(
+                "{missing}{}{}{}",
+                list("Also needed", &lines(&needs.unknown)),
+                list("To install, run", &commands),
+                list(
+                    "Donburi does not know what these need, so check them yourself",
+                    &needs.others
+                )
             )
         }
         Command::Switch { name, dry_run } => {
@@ -285,6 +447,82 @@ fn manage(command: Command) -> Result<String, Error> {
             unreachable!("handled by main")
         }
     })
+}
+
+/// Package text can come from anyone, so it must not be able to control the terminal.
+fn plain(text: &str) -> String {
+    text.chars()
+        .filter(|c| *c == '\n' || !c.is_control())
+        .collect()
+}
+
+fn confirm(question: &str) -> Result<(), Error> {
+    if !std::io::stdin().is_terminal() {
+        return Err(Error::new(
+            "this needs an answer. Add --yes to go ahead without being asked",
+        ));
+    }
+    print!("{question} [y/N] ");
+    let _ = std::io::stdout().flush();
+    let mut answer = String::new();
+    let _ = std::io::stdin().read_line(&mut answer);
+    if ["y", "yes"].contains(&answer.trim().to_lowercase().as_str()) {
+        return Ok(());
+    }
+    Err(Error::new("stopped. Nothing was changed"))
+}
+
+/// A heading with indented lines, or nothing if there are none.
+fn list(title: &str, lines: &[String]) -> String {
+    if lines.is_empty() {
+        return String::new();
+    }
+    format!(
+        "{title}:\n{}",
+        lines.iter().map(|l| format!("  {l}\n")).collect::<String>()
+    )
+}
+
+fn describe_package(m: &Manifest, r: &Review, notes: &[String]) -> String {
+    let p = &m.package;
+    let parts: Vec<_> = r
+        .components
+        .iter()
+        .map(|(name, how)| format!("{name}: {how}"))
+        .collect();
+    format!(
+        "{} {} by {}\n{}\nCompositor: {}\n{}{}{}{}{}",
+        p.name,
+        p.version,
+        p.authors.join(", "),
+        p.summary,
+        m.environment.compositor,
+        list("Programs", &parts),
+        list(
+            "Seems to be started by the compositor's config",
+            &r.autostart
+        ),
+        list("Scripts it contains", &r.scripts),
+        list("Warnings", &r.warnings),
+        list("To know", notes),
+    )
+}
+
+fn describe_draft(d: &Draft) -> String {
+    let files: Vec<_> = d
+        .files
+        .iter()
+        .map(|(name, size)| format!("{name} ({size} bytes)"))
+        .collect();
+    let findings: Vec<_> = d.search.findings.iter().map(ToString::to_string).collect();
+    format!(
+        "{}{}{}{}{}",
+        list("It will contain", &files),
+        list("Left out", &d.left_out),
+        list("Metadata removed from", &d.cleaned),
+        list("Not text, so look at these yourself", &d.search.unread),
+        list("Looks private", &findings),
+    )
 }
 
 fn this() -> Result<PathBuf, Error> {

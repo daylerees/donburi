@@ -23,6 +23,7 @@ desktop-name = "sway"
 [[config]]
 file = "{config}/sway/config"
 language = "sway"
+autostart = ["exec ", "exec_always "]
 include = "include {path}"
 wrapper = """
 include {path}

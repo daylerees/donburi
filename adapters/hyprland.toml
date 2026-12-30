@@ -25,6 +25,7 @@ desktop-name = "Hyprland"
 [[config]]
 file = "{config}/hypr/hyprland.lua"
 language = "lua"
+autostart = ["hl.exec_cmd"]
 versions = ">=0.55"
 include = 'dofile("{path}")'
 wrapper = '''
@@ -35,6 +36,7 @@ hl.on("hyprland.start", function() hl.exec_cmd("{command}") end)
 [[config]]
 file = "{config}/hypr/hyprland.conf"
 language = "hyprlang"
+autostart = ["exec-once", "exec ="]
 versions = "<0.57"
 include = "source = {path}"
 wrapper = """

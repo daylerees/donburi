@@ -67,6 +67,9 @@ path of the main config file), `{config-dir}` (its folder) and `{name}` (the com
 - **`include`** (string, optional): The line that includes another file, with `{path}` where its path goes, for example
   `include "{path}"`. Leave out if it cannot include files.
 - **`include-versions`** ([Versions](#versions), optional): Program versions in which `include` works. Leave out if all versions here do.
+- **`autostart`** (list of string, optional): Compositors only: words that mark a line as starting a program with the session, for
+  example `spawn-at-startup`. Shown to people before they import a package, and used to work
+  out what plain dotfiles start.
 - **`wrapper`** (string, optional): Compositors only: contents of a small config that includes the package's config, then runs
   a command once at startup. `{path}` is the package's config and `{command}` the command.
   Donburi writes it beside the config and starts the compositor with it, which is how

@@ -2,11 +2,17 @@
 
 pub mod adapter;
 pub mod appearance;
+pub mod archive;
 pub mod check;
 pub mod common;
+pub mod convert;
 pub mod docs;
+pub mod export;
 pub mod manifest;
+pub mod packages;
+pub mod privacy;
 pub mod session;
+pub mod source;
 pub mod store;
 pub mod switch;
 

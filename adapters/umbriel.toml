@@ -24,6 +24,7 @@ desktop-name = "Umbriel"
 [[config]]
 file = "{config}/umbriel/config.toml"
 language = "toml"
+autostart = ["autostart"]
 include = 'files = ["{path}"]'
 
 [commands]

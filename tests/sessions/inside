@@ -20,7 +20,7 @@ for f in niri/config.kdl hypr/hyprland.lua sway/config kitty/kitty.conf fuzzel/f
 dconf write /org/gnome/desktop/interface/color-scheme "'prefer-light'"
 package=/src/tests/sessions/packages/$name
 [ "$name" = niri ] && package=/src/examples/quiet-forest
-donburi import "$package" >/dev/null || fail import
+donburi import --yes "$package" >/dev/null || fail import
 id=$(donburi list | awk '{print $1}')
 
 # The virtual screen that the session's compositor opens a window on.

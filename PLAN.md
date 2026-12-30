@@ -38,8 +38,13 @@ library sits under a CLI and an iced GUI.
    - [ ] Changing environment live during a session, or restarting into another compositor
    - [ ] Tests under systemd with a real login screen
    - [ ] Qt themes; stopping systemd and D-Bus from starting disabled components
-3. **Import and export**: `.rice` archives with checksums, plain folders, git, Stow, chezmoi and
-   yadm layouts, privacy scan and review, installing packages, containers per distribution
+3. **Import and export**
+   - [x] `.rice` archives with checksums, folders, git, and Stow, yadm and chezmoi layouts
+   - [x] Capturing the desktop in use
+   - [x] Privacy search and review before export, review before import
+   - [x] Install commands per distribution
+   - [ ] Updating an imported package while keeping the user's edits
+   - [ ] Containers that check package names on each distribution
 4. **More sessions**: Umbriel, i3 on a real X server
 5. **GUI** in iced
 6. **More adapters**, then window managers built from source

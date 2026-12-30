@@ -3,7 +3,8 @@
 Switch, build and share complete Linux desktop environments.
 
 **Early development.** Donburi runs environments as their own login sessions on Hyprland, niri
-and Sway. It does not yet install programs, change environment without logging out, or export.
+and Sway, and imports and exports them. It does not yet install programs by itself, or change
+environment without logging out.
 See [PLAN.md](PLAN.md).
 
 ```sh
@@ -38,10 +39,31 @@ Your own files are never deleted. While a link has a file's place, the file wait
 `~/.local/share/donburi/envs/<id>/live`, settings for this computer in `local` next to it, and
 component logs in `~/.local/state/donburi/logs`.
 
+## Sharing
+
+```sh
+donburi import forest.rice                         # a package someone made
+donburi import https://example.com/them/dotfiles   # or plain dotfiles, from git or a folder
+donburi packages forest                            # what it needs, and how to install that here
+donburi create mine                                # copy the desktop you use now
+donburi export mine                                # make a .rice file to share
+```
+
+**Importing** shows what a package would run before you accept it, and runs none of it. Rices
+are programs: once you start one, it can do anything you can. Only use ones you trust.
+
+Plain dotfiles are turned into a package. Donburi understands ordinary, Stow, yadm and chezmoi
+layouts, and lists what it had to guess or leave out.
+
+**Exporting** shows every file it will contain. It leaves out backups, caches and settings for
+this computer, turns paths in your home folder into placeholders, and removes metadata from
+pictures. If it finds names, addresses, keys or places, it stops. It cannot catch everything, so
+read the list, and look at your pictures.
+
 ## Tests
 
 ```sh
-cargo test           # includes a crash at every step of a switch and of a session
+cargo test           # includes crashes at every step, and hostile archives and repositories
 tests/sessions/run   # real Sway, niri and Hyprland in Docker; needs a GPU render node
 ```
 

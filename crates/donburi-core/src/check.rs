@@ -9,6 +9,7 @@ use std::{
 use crate::{
     FORMAT,
     adapter::{self, Adapter, Kind},
+    archive,
     common::{Role, Start},
     manifest::{FileMap, Manifest},
 };
@@ -112,6 +113,19 @@ pub fn check_manifest(m: &Manifest, dir: &Path, publish: bool) -> Vec<Problem> {
     identity(m, dir, publish, &mut r);
     compositor(m, &adapters, &mut r);
     components(m, &adapters, &mut r);
+    started_twice(m, dir, &adapters, &mut r);
+    let named = m
+        .packages
+        .values()
+        .map(|p| &p.names)
+        .chain(adapters.values().map(|a| &a.packages));
+    for name in named.flat_map(|p| p.values()).flatten() {
+        // These end up in a command for the user to run.
+        let plain = |c: char| c.is_ascii_alphanumeric() || "@._+/:-".contains(c);
+        if name.is_empty() || name.starts_with('-') || !name.chars().all(plain) {
+            r.error("packages", format!("`{name}` is not a package name"));
+        }
+    }
     files(m, dir, &mut r);
     locals(m, &mut r);
     for (name, colour) in &m.appearance.palette {
@@ -138,6 +152,116 @@ pub fn check_manifest(m: &Manifest, dir: &Path, publish: bool) -> Vec<Problem> {
 /// The adapters a package can use: the built-in ones and its own.
 pub fn adapters(dir: &Path) -> BTreeMap<String, Adapter> {
     load_adapters(dir, &mut Report::default())
+}
+
+/// A line in the compositor's config that starts a program.
+#[derive(Debug, Clone)]
+pub struct Autostart {
+    /// Path in the package.
+    pub file: String,
+    pub line: usize,
+    pub text: String,
+}
+
+/// Whether a line is a comment in any of the languages configs use.
+pub(crate) fn is_comment(line: &str) -> bool {
+    let line = line.trim_start();
+    ["//", "#", "--", ";", "/*", "/-"]
+        .iter()
+        .any(|c| line.starts_with(c))
+}
+
+/// Whether `text` has `word`, and not as part of a longer name.
+pub(crate) fn has_word(text: &str, word: &str) -> bool {
+    let joins = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || "-_".contains(c));
+    text.match_indices(word).any(|(n, _)| {
+        !joins(text[..n].chars().next_back()) && !joins(text[n + word.len()..].chars().next())
+    })
+}
+
+/// Every line with which the compositor's config seems to start a program. Configs written in a
+/// programming language can hide some, so this is a help to the reader and not a guarantee.
+pub fn autostart(m: &Manifest, dir: &Path, adapters: &BTreeMap<String, Adapter>) -> Vec<Autostart> {
+    let Some(adapter) = adapters.get(&m.environment.compositor) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for f in &m.environment.files {
+        let Ok(path) = inside(dir, &f.source) else {
+            continue;
+        };
+        for mut line in autostart_in(&path, adapter) {
+            line.file = Path::new(&f.source).join(&line.file).display().to_string();
+            out.push(line);
+        }
+    }
+    out
+}
+
+/// The same for one file or folder. Paths are relative to it.
+pub(crate) fn autostart_in(path: &Path, adapter: &Adapter) -> Vec<Autostart> {
+    let words: Vec<&String> = adapter.config.iter().flat_map(|c| &c.autostart).collect();
+    let files = if path.is_dir() {
+        archive::files(path).unwrap_or_default()
+    } else {
+        vec![PathBuf::new()]
+    };
+    let mut out = Vec::new();
+    for file in files {
+        let full = if file.as_os_str().is_empty() {
+            path.to_owned()
+        } else {
+            path.join(&file)
+        };
+        let Ok(text) = fs::read_to_string(&full) else {
+            continue;
+        };
+        // In a file made for this, a function of the author's own may do the starting.
+        let name = full
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_lowercase();
+        let made_for_it = ["autostart", "startup", "execs"]
+            .iter()
+            .any(|n| name.contains(n));
+        for (n, line) in text.lines().enumerate().filter(|(_, l)| !is_comment(l)) {
+            let line = line.trim();
+            let starts = words
+                .iter()
+                .any(|w| line.starts_with(*w) || line.contains(&format!(" {w}")));
+            if starts || (made_for_it && line.contains(['"', '\''])) {
+                out.push(Autostart {
+                    file: file.display().to_string(),
+                    line: n + 1,
+                    text: line.to_owned(),
+                });
+            }
+        }
+    }
+    out
+}
+
+/// Warns about components that both Donburi and the compositor would start.
+fn started_twice(m: &Manifest, dir: &Path, adapters: &BTreeMap<String, Adapter>, r: &mut Report) {
+    let lines = autostart(m, dir, adapters);
+    for (name, c) in &m.components {
+        let Some(a) = adapters.get(c.adapter.as_ref().unwrap_or(name)) else {
+            continue;
+        };
+        if c.start.or(a.tool.default_start) != Some(Start::Session) {
+            continue;
+        }
+        for l in lines
+            .iter()
+            .filter(|l| a.detect.binaries.iter().any(|b| has_word(&l.text, b)))
+        {
+            r.warn(
+                format!("{}:{}", l.file, l.line),
+                format!("starts {}, which Donburi also starts. Remove this line, or set start = \"compositor\"", a.tool.name),
+            );
+        }
+    }
 }
 
 fn load_adapters(dir: &Path, r: &mut Report) -> BTreeMap<String, Adapter> {

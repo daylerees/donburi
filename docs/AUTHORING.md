@@ -3,8 +3,8 @@
 This guide is for people and language models. `donburi docs` prints it together with every
 key's reference and the list of known programs, so one command gives a model all it needs.
 
-> **Status:** this early version checks and imports packages, and runs them as login sessions on
-> Hyprland, niri and Sway. It does not yet install programs or export packages. The format may
+> **Status:** this early version checks, imports and exports packages, and runs them as login
+> sessions on Hyprland, niri and Sway. It does not yet install programs by itself. The format may
 > still change before 1.0.
 
 ## What a package is
@@ -116,8 +116,16 @@ files = [{ source = "files/quickshell/my-shell", target = "{config}/quickshell/m
 ## Keeping private things out
 
 Never include names, emails, `/home/<user>` paths, hostnames, coordinates, tokens, histories or
-caches. Check screenshots and image metadata too. `donburi check` finds home paths, but does not
-yet look for the rest.
+caches. `donburi export` searches for these and removes metadata from pictures, but it cannot
+read what a screenshot shows.
+
+## Starting from existing files
+
+- `donburi import <folder or git address>` turns plain dotfiles into a package.
+- `donburi create <name>` makes one from the desktop in use.
+
+Both guess, and list what to check. Afterwards, replace `start = "compositor"` and the config line
+that starts the program with Donburi starting it, and list what each shell really `provides`.
 
 ## Programs Donburi does not know
 

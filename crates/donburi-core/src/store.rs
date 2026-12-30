@@ -16,7 +16,9 @@ use std::{
     fmt,
     fs::{self, File},
     io::Write,
+    os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicUsize, Ordering},
 };
 
 use serde::{Deserialize, Serialize};
@@ -123,6 +125,11 @@ impl Paths {
         self.state.join("donburi")
     }
 
+    /// Folder for work in progress. Beside the environments, so finished work can be moved there.
+    pub fn temp(&self) -> PathBuf {
+        self.data.join("donburi/temp")
+    }
+
     /// Turns a checked `target` such as `{config}/waybar` into a full path.
     pub(crate) fn resolve(&self, target: &str) -> Result<PathBuf> {
         [
@@ -134,6 +141,119 @@ impl Paths {
         .find_map(|(prefix, base)| target.strip_prefix(prefix).map(|rest| base.join(rest)))
         .ok_or_else(|| Error::new(format!("`{target}` is not a valid target")))
     }
+}
+
+/// A folder that is removed when it is no longer needed.
+#[derive(Debug)]
+pub struct Temp(PathBuf);
+
+impl Temp {
+    pub(crate) fn new(parent: &Path) -> Result<Self> {
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        fs::create_dir_all(parent).doing("create", parent)?;
+        loop {
+            let n = COUNT.fetch_add(1, Ordering::Relaxed);
+            let dir = parent.join(format!("donburi-{}-{n}", std::process::id()));
+            // Private, because it may hold details that are about to be taken out.
+            match fs::DirBuilder::new().mode(0o700).create(&dir) {
+                Ok(()) => return Ok(Temp(dir)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(e).doing("create", &dir),
+            }
+        }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Files that are never part of a desktop: backups, caches, histories and Donburi's own.
+fn is_clutter(name: &str) -> bool {
+    [
+        ".git",
+        ".DS_Store",
+        "__pycache__",
+        "node_modules",
+        ".cache",
+        "history",
+    ]
+    .contains(&name)
+        || name.starts_with(".donburi-")
+        || [
+            ".donburi-original",
+            ".bak",
+            ".old",
+            ".orig",
+            ".swp",
+            ".log",
+            "~",
+            "_history",
+        ]
+        .iter()
+        .any(|e| name.ends_with(e))
+        || name.contains(".bak-")
+}
+
+/// Copies files out of someone's folders into a new package. Links are followed, because what
+/// they lead to may not be there on another computer. What `skip` or [`is_clutter`] refuses is
+/// added to `left_out`.
+pub(crate) fn gather(
+    from: &Path,
+    to: &Path,
+    skip: &dyn Fn(&Path) -> bool,
+    left_out: &mut Vec<String>,
+) -> Result<()> {
+    fn walk(
+        from: &Path,
+        to: &Path,
+        skip: &dyn Fn(&Path) -> bool,
+        out: &mut Vec<String>,
+        depth: usize,
+    ) -> Result<()> {
+        let name = from.file_name().unwrap_or_default().to_string_lossy();
+        if depth > 0 && (is_clutter(&name) || skip(from)) {
+            if !name.starts_with(".donburi-") && name != ".git" {
+                out.push(from.display().to_string());
+            }
+            return Ok(());
+        }
+        if depth > 64 {
+            return Err(Error::new(format!(
+                "{} is nested too deeply, or links to itself",
+                from.display()
+            )));
+        }
+        let kind = from.metadata().doing("read", from)?.file_type();
+        if kind.is_dir() {
+            fs::create_dir_all(to).doing("create", to)?;
+            for entry in fs::read_dir(from).doing("read", from)? {
+                let entry = entry.doing("read", from)?;
+                walk(
+                    &entry.path(),
+                    &to.join(entry.file_name()),
+                    skip,
+                    out,
+                    depth + 1,
+                )?;
+            }
+        } else if kind.is_file() {
+            if let Some(parent) = to.parent() {
+                fs::create_dir_all(parent).doing("create", parent)?;
+            }
+            fs::copy(from, to).doing("copy", from)?;
+        } else {
+            out.push(from.display().to_string()); // a socket or similar
+        }
+        Ok(())
+    }
+    walk(from, to, skip, left_out, 0)
 }
 
 /// `settings.toml`: the user's choices for one environment.
@@ -231,6 +351,10 @@ pub struct Store {
 impl Store {
     pub fn new(paths: Paths) -> Self {
         Store { paths }
+    }
+
+    pub(crate) fn temp(&self) -> Result<Temp> {
+        Temp::new(&self.paths.temp())
     }
 
     fn dir(&self, id: &str) -> PathBuf {

@@ -23,6 +23,7 @@ desktop-name = "i3"
 [[config]]
 file = "{config}/i3/config"
 language = "i3"
+autostart = ["exec ", "exec_always "]
 include = "include {path}"
 include-versions = ">=4.20"
 wrapper = """
