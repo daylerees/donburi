@@ -457,7 +457,7 @@ fn a_rice_is_found_in_the_pantry_and_imported() {
     let mut gui = Gui::new();
     let address = pantry(&gui);
     gui.click("Open the pantry");
-    assert!(gui.sees("There is no public pantry yet. If you know of one, give its git address."));
+    assert!(gui.sees("Donburi has no pantry to look in. Give the git address of one."));
     gui.send(Message::Field("/nowhere".into()));
     gui.click("Look in it");
     assert!(gui.app.notice.as_ref().is_some_and(|n| n.bad));

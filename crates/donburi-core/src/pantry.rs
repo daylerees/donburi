@@ -15,6 +15,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    activation,
     check::{is_id, is_slug},
     git,
     manifest::ColorScheme,
@@ -22,8 +23,8 @@ use crate::{
     store::{Doing, Env, Error, Paths, Result, Temp, exists, read_toml, write_toml},
 };
 
-/// The pantry that everybody has. Nothing until there is a public one.
-const OFFICIAL: Option<(&str, &str)> = None;
+/// The pantry that everybody has, unless they choose otherwise.
+const OFFICIAL: (&str, &str) = ("main", "https://github.com/daylerees/donburi-pantry");
 /// The branch with the catalog, made by [`crate::shelve::build`].
 pub const BRANCH: &str = "published";
 pub const CATALOG: &str = "catalog.json";
@@ -203,11 +204,12 @@ fn settings(paths: &Paths) -> PathBuf {
 /// Every pantry to look in. The user's choice, or else the official one.
 pub fn pantries(paths: &Paths) -> Result<Vec<Pantry>> {
     let chosen: Option<Settings> = read_toml(&settings(paths))?;
-    let official = OFFICIAL.into_iter().map(|(name, address)| Pantry {
-        name: name.into(),
-        address: address.into(),
+    // Tests use other folders, and must not depend on what is online.
+    let official = activation::is_real(paths).then(|| Pantry {
+        name: OFFICIAL.0.into(),
+        address: OFFICIAL.1.into(),
     });
-    let all = chosen.map_or_else(|| official.collect(), |s| s.pantry);
+    let all = chosen.map_or_else(|| official.into_iter().collect(), |s| s.pantry);
     // The name becomes a folder.
     if let Some(bad) = all.iter().find(|p| !is_slug(&p.name)) {
         return Err(Error::new(format!(

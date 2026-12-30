@@ -13,7 +13,7 @@ jobs:
         with:
           fetch-depth: 2 # the first parent is the pantry without this change
           persist-credentials: false
-      - run: cargo install --locked --git DONBURI_ADDRESS donburi
+      - run: cargo install --locked --git https://github.com/daylerees/donburi donburi
       - name: Check the rices
         env:
           BY: ${{ github.event.pull_request.user.login }}

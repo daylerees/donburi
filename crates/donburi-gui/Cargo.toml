@@ -4,6 +4,7 @@ description = "Window for managing Donburi environments"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+repository.workspace = true
 
 [dependencies]
 donburi-core.workspace = true

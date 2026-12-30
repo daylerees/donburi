@@ -29,10 +29,10 @@ donburi export quiet-forest            # a .rice file, after a search for privat
 ## The pantry
 
 A pantry is a public git repository that lists rices. The rices stay in their authors' own
-repositories. There is no public one yet, so give Donburi the address of one:
+repositories. Donburi looks in [donburi-pantry](https://github.com/daylerees/donburi-pantry), and
+`donburi pantry add` gives it more.
 
 ```sh
-donburi pantry add main <address>
 donburi search green dark              # or Pantry in the window
 donburi import sam/quiet-forest
 donburi update                         # which ones have a newer version

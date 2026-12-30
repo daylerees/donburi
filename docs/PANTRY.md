@@ -3,7 +3,8 @@
 A pantry is a public git repository that lists rices and says where to find them. The rices stay in
 their authors' own repositories, and are free. There is no server, account system or database.
 
-Everything here is built, but no pantry is public yet. `pantry/` in this repository holds its files.
+Donburi looks in [donburi-pantry](https://github.com/daylerees/donburi-pantry) unless told
+otherwise. `pantry/` in this repository holds the files to start another.
 
 ## An entry
 
@@ -63,10 +64,7 @@ SourceHut the `author` must be the owner of the repository. Reviewers check othe
   but means storing other people's work.
 - Ratings and download counts need a server, so there are none.
 
-## Before it goes public
+## Starting another
 
-1. Donburi's own repository must be public, because the jobs install it from there. Put its address
-   in place of `DONBURI_ADDRESS` in `pantry/`.
-2. Put the contents of `pantry/` in the new repository. Require a review for `main`, require the
-   check to pass, and turn on private vulnerability reports.
-3. Put its address in `OFFICIAL` in `crates/donburi-core/src/pantry.rs`.
+Put the contents of `pantry/` in a new repository. Require a review and a passing check for `main`,
+and turn on private vulnerability reports. People add it with `donburi pantry add <name> <address>`.

@@ -424,7 +424,7 @@ fn systemctl(paths: &Paths, arguments: &[&str]) {
 
 /// Whether these are the folders of whoever runs this, and not some made for a test. Only then
 /// may their running system be told anything.
-fn is_real(paths: &Paths) -> bool {
+pub(crate) fn is_real(paths: &Paths) -> bool {
     !cfg!(test)
         && Paths::from_env().is_ok_and(|p| p.config == paths.config && p.runtime == paths.runtime)
 }

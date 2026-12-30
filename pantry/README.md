@@ -1,6 +1,6 @@
 # Donburi pantry
 
-A list of rices: complete Linux desktop environments for [Donburi](DONBURI_ADDRESS). They are free,
+A list of rices: complete Linux desktop environments for [Donburi](https://github.com/daylerees/donburi). They are free,
 and they stay in their authors' own repositories. Here is only where to find them.
 
 ```sh

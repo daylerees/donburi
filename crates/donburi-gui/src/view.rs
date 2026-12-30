@@ -454,7 +454,7 @@ impl App {
         if shelf.pantries == 0 {
             return column![
                 title("Pantry"),
-                body("There is no public pantry yet. If you know of one, give its git address."),
+                body("Donburi has no pantry to look in. Give the git address of one."),
                 self.input("https://example.com/them/pantry"),
                 self.answers(
                     "Look in it",
@@ -498,7 +498,13 @@ impl App {
             about,
             search,
             row(compositors.chain(schemes)).spacing(8).wrap(),
-            cards.is_empty().then(|| body("Nothing matches.")),
+            cards.is_empty().then(|| {
+                body(if shelf.cards.is_empty() {
+                    "Nothing is listed yet."
+                } else {
+                    "Nothing matches."
+                })
+            }),
             row(shown).spacing(16).wrap().vertical_spacing(16),
             (more > 0).then(|| small(format!("and {more} more. Search to find them."))),
         ]
